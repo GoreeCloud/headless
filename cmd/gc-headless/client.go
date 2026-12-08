@@ -58,14 +58,15 @@ func clientRun(ctx context.Context, args []string, out io.Writer) error {
 		p.SetOutput(io.Discard)
 		engine := p.String("engine", "chromium", "")
 		format := p.String("format", "json", "")
+		profile := p.String("profile", standardProfile, "")
 		timeout := p.Duration("timeout", maxTimeout, "")
 		if e := p.Parse(a[1:]); e != nil {
 			return e
 		}
-		if p.NArg() != 0 || !supports(*engine, *format) || *timeout < 250*time.Millisecond || *timeout > maxTimeout {
+		if p.NArg() != 0 || !validProfile(*profile, *engine) || !supports(*engine, *format) || *timeout < 250*time.Millisecond || *timeout > maxTimeout {
 			return errors.New("invalid fixture request")
 		}
-		j, e := c.Submit(ctx, local.Request{Engine: *engine, Format: *format, TimeoutMs: timeout.Milliseconds()})
+		j, e := c.Submit(ctx, local.Request{Profile: *profile, Engine: *engine, Format: *format, TimeoutMs: timeout.Milliseconds()})
 		if e != nil {
 			return e
 		}

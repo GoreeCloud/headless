@@ -102,6 +102,21 @@ On a qualified Linux systemd user session with cgroup v2, explicitly opt in:
 npm run test:isolation
 ```
 
-The unique transient systemd user unit enforces PrivateNetwork, MemoryMax=768M, TasksMax=128, CPUQuota=100%, NoNewPrivileges, KillMode=control-group and a 45-second maximum unit runtime. The worker checks actual network namespace separation, loopback-only interfaces, cgroup memory/PID/CPU settings and NoNewPrivs before running the fixed fixture with Chromium sandbox required. No fallback, host configuration changes or privilege elevation. On failure the CLI requests stop of only its own unique unit; a cleanup failure is reported. The explicit test verifies no matching transient units remain after successful runs and deadline cancellation. Do not run that test concurrently with other isolated Headless jobs. The normal API, matrix and console still use the original fixed-fixture worker, not the isolated profile. Other engines and general content are not qualified; filesystem access, disk quotas, crash recovery and hostile tenant containment remain incomplete.
+The unique transient systemd user unit enforces PrivateNetwork, MemoryMax=768M, TasksMax=128, CPUQuota=100%, NoNewPrivileges, KillMode=control-group and a 45-second maximum unit runtime. The worker checks actual network namespace separation, loopback-only interfaces, cgroup memory/PID/CPU settings and NoNewPrivs before running the fixed fixture with Chromium sandbox required. No fallback, host configuration changes or privilege elevation. On failure the CLI requests stop of only its own unique unit; a cleanup failure is reported. The explicit test verifies no matching transient units remain after successful runs and deadline cancellation. Do not run that test concurrently with other isolated Headless jobs. The isolated profile is available to the local API and console. The matrix and standard fixture profile still use the original worker. Other engines and general content are not isolation-qualified; read confidentiality, disk quotas, crash recovery and hostile tenant containment remain incomplete.
 
 Every successful fixture now has SemanticView before/after Playwright ARIA snapshots of the fixed main landmark, plus TraceFlow seven-stage monotonic elapsed timings. The Go runner verifies the exact expected semantic state and event sequence. API, SDK and graphical console expose this evidence; expand Execution evidence on a completed job. This is not a full DOM export, network trace or persistent recording.
+
+
+## Isolated service policy
+
+```sh
+./bin/gc-headless serve --policy isolated-only
+# In another terminal, select the private runtime directory.
+./bin/gc-headless client --runtime "$RUNTIME" submit --engine chromium --format pdf --profile isolated
+./bin/gc-headless console --runtime "$RUNTIME"
+npm run test:isolated-service
+npm run test:isolated-client
+npm run test:isolated-console
+```
+
+The default mixed policy preserves existing standard fixture clients, while explicitly requested isolated jobs never downgrade. The isolated-only service requires profile=isolated and rejects omitted or standard profiles (403); unsupported engine/profile pairs are rejected (400). GET /v1/overview reports policy, blocked, and job profile. A cleanup uncertainty error blocks all further job admission (503) for that running service; investigate the owned unit before restarting. This latch is not persisted. Successful isolated receipts now also verify read-only root, home and checkout mounts, with writable scratch. ProtectSystem=strict, ProtectHome=read-only, ReadWritePaths for scratch; special mounts may differ and host data can still be read. No general website browsing, arbitrary code or multi-user security. The console locks the isolated-only profile and exposes verified controls. Tests start/stop private temporary services. No host privilege or configuration change.

@@ -144,3 +144,58 @@ func TestServiceRetention(t *testing.T) {
 		t.Fatal(w.Code)
 	}
 }
+
+// Test the admission gate independently from Linux systemd availability.
+func TestIsolatedPolicy(t *testing.T) {
+	s := newService(context.Background(), "test", func(ctx context.Context, o options) (result, error) {
+		if !o.isolated {
+			t.Error("isolated-only policy downgraded")
+		}
+		return result{}, errIsolationCleanup
+	})
+	s.policy = isolatedOnlyPolicy
+	defer s.close()
+	h := s.handler()
+	for _, q := range []struct {
+		body   string
+		status int
+	}{
+		{`{"engine":"chromium","format":"json","timeoutMs":1000}`, 403},
+		{`{"engine":"chromium","format":"json","timeoutMs":1000,"profile":"standard"}`, 403},
+		{`{"engine":"firefox","format":"json","timeoutMs":1000,"profile":"isolated"}`, 400},
+		{`{"engine":"chromium","format":"json","timeoutMs":1000,"profile":"unknown"}`, 400},
+	} {
+		if w := request(h, "POST", "/v1/jobs", q.body, "test"); w.Code != q.status {
+			t.Fatalf("%d %s", w.Code, w.Body)
+		}
+	}
+	body := `{"engine":"chromium","format":"json","timeoutMs":1000,"profile":"isolated"}`
+	w := request(h, "POST", "/v1/jobs", body, "test")
+	if w.Code != 202 {
+		t.Fatal(w.Code, w.Body)
+	}
+	var j jobView
+	if e := json.Unmarshal(w.Body.Bytes(), &j); e != nil {
+		t.Fatal(e)
+	}
+	if j.Profile != "isolated" {
+		t.Fatal(j.Profile)
+	}
+	deadline := time.Now().Add(time.Second)
+	for {
+		w = request(h, "GET", "/v1/jobs/"+j.ID, "", "test")
+		if strings.Contains(w.Body.String(), "worker_cleanup_unconfirmed") {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal(w.Body)
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if w = request(h, "POST", "/v1/jobs", body, "test"); w.Code != 503 {
+		t.Fatal(w.Code)
+	}
+	if w = request(h, "GET", "/v1/overview", "", "test"); !strings.Contains(w.Body.String(), `"blocked":true`) {
+		t.Fatal(w.Body)
+	}
+}

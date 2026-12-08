@@ -23,7 +23,7 @@ func TestEvidenceValidation(t *testing.T) {
 	}
 }
 func TestIsolationGate(t *testing.T) {
-	r := &isolationReceipt{Profile: "systemd-user-private-network", Network: "loopback-only", MemoryBytes: 805306368, TaskLimit: 128, CPUQuotaPercent: 100, NoNewPrivileges: true}
+	r := &isolationReceipt{Profile: "systemd-user-private-network", Network: "loopback-only", MemoryBytes: 805306368, TaskLimit: 128, CPUQuotaPercent: 100, NoNewPrivileges: true, RootReadOnly: true, HomeReadOnly: true, CheckoutReadOnly: true, ScratchWritable: true}
 	if !validIsolation(r) {
 		t.Fatal("valid receipt rejected")
 	}

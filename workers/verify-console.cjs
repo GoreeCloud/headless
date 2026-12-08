@@ -18,9 +18,10 @@ async function start(args){
 async function stop(p){if(!p)return;p.child.kill('SIGTERM');const [code]=await p.exited;assert.equal(code,0)}
 (async()=>{
  let service,consoleProc,browser;
+ const isolated=process.argv.includes("--isolated");
  const temp=fs.mkdtempSync(path.join(os.tmpdir(),'headless-console-qa-'));
  try{
-  service=await start(['serve']);
+  service=await start(isolated?['serve','--policy','isolated-only']:['serve']);
   consoleProc=await start(['console','--runtime',path.dirname(service.info.socket)]);
   const {url,pairingFile}=consoleProc.info;
   assert.match(url,/^http:\/\/127\.0\.0\.1:\d+$/);
@@ -39,7 +40,16 @@ async function stop(p){if(!p)return;p.child.kill('SIGTERM');const [code]=await p
   await page.getByLabel('Pairing code').fill(token);await page.getByRole('button',{name:'Connect',exact:true}).click();
   await page.getByRole('heading',{name:'Browser jobs'}).waitFor();
   await page.getByText('No jobs yet').waitFor();
-  for(const engine of ['chromium','firefox','webkit']){
+  if(isolated){
+   assert.equal(await page.getByLabel('Execution profile').inputValue(),'isolated');
+   assert.equal(await page.getByLabel('Execution profile').isDisabled(),true);
+   assert.deepEqual(await page.locator('#engine option').allTextContents(),['chromium']);
+   const headers={Authorization:'Bearer '+token,Origin:url,'Content-Type':'application/json'};
+   for(const body of [{engine:'chromium',format:'json',timeoutMs:1000},{engine:'chromium',format:'json',timeoutMs:1000,profile:'standard'},{engine:'firefox',format:'json',timeoutMs:1000,profile:'isolated'}]){
+    const r=await fetch(url+'/console/jobs',{method:'POST',headers,body:JSON.stringify(body)});assert.ok([400,403,409].includes(r.status));
+   }
+  }
+  for(const engine of (isolated?['chromium']:['chromium','firefox','webkit'])){
    await page.getByLabel('Browser engine').selectOption(engine);
    await page.getByLabel('Output format').selectOption(engine==='chromium'?'pdf':'png');
    await page.getByRole('button',{name:'Run fixture'}).click();
@@ -53,9 +63,21 @@ async function stop(p){if(!p)return;p.child.kill('SIGTERM');const [code]=await p
    const download=await downloadPromise;const file=path.join(temp,download.suggestedFilename());await download.saveAs(file);
    const b=fs.readFileSync(file);assert.ok(b.length>100);
    if(engine==='chromium')assert.equal(b.subarray(0,5).toString(),'%PDF-');else assert.equal(b.readUInt32BE(16),800);
-   if(engine==='webkit'){await page.screenshot({path:path.join(temp,'desktop.png'),fullPage:true});}
+   if(isolated){
+    await page.getByText('Verified isolation',{exact:true}).waitFor();
+    assert.match(await page.locator('.isolation-receipt').innerText(),/read-only/);
+   }
+   if(engine==='webkit'||isolated){await page.screenshot({path:path.join(temp,'desktop.png'),fullPage:true});}
    await page.getByRole('button',{name:'Remove',exact:true}).click();await page.getByText('No jobs yet').waitFor();
    console.log(engine,'UI job and download verified',b.length);
+  }
+  if(isolated){
+   const headers={Authorization:'Bearer '+token,Origin:url,'Content-Type':'application/json'};
+   const r=await fetch(url+'/console/jobs',{method:'POST',headers,body:JSON.stringify({engine:'chromium',format:'json',timeoutMs:250,profile:'isolated'})});
+   assert.equal(r.status,202);
+   await page.getByText('Failed',{exact:true}).waitFor({timeout:15000});
+   await page.getByText('deadline_exceeded',{exact:true}).waitFor();
+   await page.getByRole('button',{name:'Remove',exact:true}).click();await page.getByText('No jobs yet').waitFor();
   }
   await page.setViewportSize({width:390,height:844});
   await page.getByRole('heading',{name:'Browser jobs'}).waitFor();
@@ -68,7 +90,7 @@ async function stop(p){if(!p)return;p.child.kill('SIGTERM');const [code]=await p
   assert.deepEqual(errors,[]);
   assert.equal(await page.evaluate(()=>localStorage.length+sessionStorage.length),0);
   await context.close();
-  console.log('PASS: actual React console, 3 engine jobs, downloads, removal, responsive viewport, theme, disconnect, auth and origin checks');
+  console.log('PASS: actual React console, '+(isolated?'isolated-only policy, explicit profile, filesystem receipt and forced deadline':'3 engine jobs')+', downloads, removal, responsive viewport, theme, disconnect, auth and origin checks');
   console.log('Synthetic screenshots retained in',temp);
  }finally{if(browser)await browser.close();await stop(consoleProc);await stop(service);if(consoleProc)assert.equal(fs.existsSync(path.dirname(consoleProc.info.pairingFile)),false);if(service)assert.equal(fs.existsSync(path.dirname(service.info.socket)),false)}
 })().catch(e=>{console.error(e);process.exitCode=1});
