@@ -7,3 +7,5 @@
 - Tests for argument boundaries, artifact no-overwrite and output bounds.
 - EngineFlow fixture matrix: Chromium, Firefox and WebKit, explicit engine/format selection, before/after verification and duration.
 - Worker deadlines, signal cancellation, private scratch cleanup, SHA-256 artifact receipts and opt-in multi-engine runtime verification.
+- Owner-private Unix-socket fixture API with bearer authentication, one active job, bounded retained results, cancellation, artifact retrieval and explicit removal.
+- Local service integration tests and retention/admission/source tests.
