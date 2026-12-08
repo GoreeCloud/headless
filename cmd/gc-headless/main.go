@@ -4,7 +4,9 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -12,25 +14,55 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"syscall"
 	"time"
 )
 
 const maxOutput = 4 << 20
+const maxTimeout = 45 * time.Second
 
 type result struct {
 	Engine          string `json:"engine"`
 	BrowserVersion  string `json:"browserVersion,omitempty"`
 	Playwright      string `json:"playwright"`
 	Title           string `json:"title,omitempty"`
+	Before          string `json:"before,omitempty"`
 	State           string `json:"state,omitempty"`
 	Format          string `json:"format,omitempty"`
 	Scope           string `json:"scope,omitempty"`
 	SandboxRequired bool   `json:"sandboxRequired,omitempty"`
+	DurationMs      int64  `json:"durationMs,omitempty"`
 	Artifact        string `json:"artifact,omitempty"`
 	Output          string `json:"output,omitempty"`
 	Bytes           int    `json:"bytes,omitempty"`
+	SHA256          string `json:"sha256,omitempty"`
+}
+type capability struct {
+	Engine  string   `json:"engine"`
+	Status  string   `json:"status"`
+	Formats []string `json:"formats"`
+}
+
+var capabilities = []capability{
+	{"chromium", "fixture-preview", []string{"json", "png", "pdf"}},
+	{"firefox", "fixture-preview", []string{"json", "png"}},
+	{"webkit", "fixture-preview", []string{"json", "png"}},
+	{"servo", "research", []string{}},
+}
+
+func supports(engine, format string) bool {
+	for _, c := range capabilities {
+		if c.Engine == engine {
+			for _, f := range c.Formats {
+				if f == format {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 type limited struct {
@@ -45,41 +77,55 @@ func (l *limited) Write(p []byte) (int, error) {
 	return l.b.Write(p)
 }
 
-func parse(args []string) (mode, format, output string, err error) {
-	if len(args) == 1 && args[0] == "doctor" {
-		return "doctor", "", "", nil
-	}
-	if len(args) == 2 && args[0] == "engines" && args[1] == "list" {
-		return "engines", "", "", nil
-	}
-	if len(args) == 0 || args[0] != "fixture" {
-		return "", "", "", errors.New("usage: gc-headless doctor | engines list | fixture [--format json|png|pdf --output FILE]")
-	}
-	f := flag.NewFlagSet("fixture", flag.ContinueOnError)
-	f.SetOutput(io.Discard)
-	f.StringVar(&format, "format", "json", "")
-	f.StringVar(&output, "output", "", "")
-	if err = f.Parse(args[1:]); err != nil {
-		return
-	}
-	if f.NArg() != 0 {
-		err = errors.New("unexpected argument")
-		return
-	}
-	if format != "json" && format != "png" && format != "pdf" {
-		err = errors.New("unsupported format")
-		return
-	}
-	if (format == "json" && output != "") || (format != "json" && output == "") {
-		err = errors.New("png/pdf require --output; json does not accept --output")
-		return
-	}
-	return "fixture", format, output, nil
+type options struct {
+	mode, engine, format, output string
+	timeout                      time.Duration
 }
 
-func worker(ctx context.Context, mode, format string) (result, error) {
-	var r result
-	// Developer-preview checkout only: run from the verified repository root.
+func parse(args []string) (options, error) {
+	o := options{engine: "chromium", format: "json", timeout: maxTimeout}
+	if len(args) == 1 && args[0] == "doctor" {
+		o.mode = "doctor"
+		return o, nil
+	}
+	if len(args) == 2 && args[0] == "engines" && args[1] == "list" {
+		o.mode = "engines"
+		return o, nil
+	}
+	if len(args) == 1 && args[0] == "matrix" {
+		o.mode = "matrix"
+		return o, nil
+	}
+	if len(args) == 0 || args[0] != "fixture" {
+		return o, errors.New("usage: gc-headless doctor | engines list | matrix | fixture [--engine chromium|firefox|webkit --format json|png|pdf --output FILE --timeout DURATION]")
+	}
+	o.mode = "fixture"
+	f := flag.NewFlagSet("fixture", flag.ContinueOnError)
+	f.SetOutput(io.Discard)
+	f.StringVar(&o.engine, "engine", o.engine, "")
+	f.StringVar(&o.format, "format", o.format, "")
+	f.StringVar(&o.output, "output", "", "")
+	f.DurationVar(&o.timeout, "timeout", o.timeout, "")
+	if err := f.Parse(args[1:]); err != nil {
+		return o, err
+	}
+	if f.NArg() != 0 {
+		return o, errors.New("unexpected argument")
+	}
+	if !supports(o.engine, o.format) {
+		return o, errors.New("unsupported engine/format combination")
+	}
+	if o.timeout < 250*time.Millisecond || o.timeout > maxTimeout {
+		return o, errors.New("timeout must be between 250ms and 45s")
+	}
+	if (o.format == "json" && o.output != "") || (o.format != "json" && o.output == "") {
+		return o, errors.New("png/pdf require --output; json does not accept --output")
+	}
+	return o, nil
+}
+func worker(parent context.Context, o options) (r result, err error) {
+	ctx, cancel := context.WithTimeout(parent, o.timeout)
+	defer cancel()
 	path, err := filepath.Abs("workers/fixture.cjs")
 	if err != nil {
 		return r, err
@@ -87,108 +133,139 @@ func worker(ctx context.Context, mode, format string) (result, error) {
 	if st, e := os.Stat(path); e != nil || !st.Mode().IsRegular() {
 		return r, errors.New("run from the Headless checkout root")
 	}
-	args := []string{path, mode}
-	if format != "" {
-		args = append(args, format)
+	// Only a uniquely created, owner-private scratch directory is removed.
+	scratch, err := os.MkdirTemp("", "gc-headless-")
+	if err != nil {
+		return r, err
+	}
+	defer func() {
+		if e := os.RemoveAll(scratch); e != nil {
+			err = errors.Join(err, fmt.Errorf("scratch cleanup: %w", e))
+		}
+	}()
+	args := []string{path, o.mode}
+	if o.mode == "fixture" {
+		args = append(args, o.engine, o.format)
 	}
 	cmd := exec.CommandContext(ctx, "node", args...)
-	// Do not inherit arbitrary credentials or Node preload settings.
-	for _, key := range []string{"PATH", "HOME", "XDG_CACHE_HOME", "TMPDIR", "LANG", "LC_ALL"} {
+	for _, key := range []string{"PATH", "HOME", "XDG_CACHE_HOME", "LANG", "LC_ALL"} {
 		if val, ok := os.LookupEnv(key); ok {
 			cmd.Env = append(cmd.Env, key+"="+val)
 		}
 	}
+	cmd.Env = append(cmd.Env, "TMPDIR="+scratch)
+	// Allow the pinned Playwright signal handler to close its detached browser process.
+	// This is not a hard process-tree or hostile-workload containment boundary.
 	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
 	cmd.WaitDelay = 5 * time.Second
 	stdout := &limited{max: maxOutput}
 	stderr := &limited{max: 16 << 10}
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
-	if err := cmd.Run(); err != nil {
-		return r, fmt.Errorf("worker failed: %w: %s", err, stderr.b.String())
+	if e := cmd.Run(); e != nil {
+		if ctx.Err() != nil {
+			return r, fmt.Errorf("worker cancelled: %w", ctx.Err())
+		}
+		return r, fmt.Errorf("worker failed: %w: %s", e, stderr.b.String())
 	}
-	if err := json.Unmarshal(stdout.b.Bytes(), &r); err != nil {
-		return r, fmt.Errorf("invalid worker response: %w", err)
+	if e := ctx.Err(); e != nil {
+		return r, e
 	}
-	if r.Engine != "chromium" || r.Playwright != "1.65.2" {
-		return r, errors.New("unexpected engine or adapter")
+	if e := json.Unmarshal(stdout.b.Bytes(), &r); e != nil {
+		return r, fmt.Errorf("invalid worker response: %w", e)
 	}
-	if mode == "doctor" {
-		if !r.SandboxRequired || r.Scope != "fixed-fixture-only" {
+	if r.Engine != o.engine || r.Playwright != "1.65.2" || r.Scope != "fixed-fixture-only" {
+		return r, errors.New("unexpected worker identity or scope")
+	}
+	if o.mode == "doctor" {
+		if !r.SandboxRequired {
 			return r, errors.New("unexpected worker policy")
 		}
 		return r, nil
 	}
-	if r.State != "verified" || r.Title != "Headless fixture" || r.BrowserVersion == "" || r.Format != format {
+	if r.Before != "ready" || r.State != "verified" || r.Title != "Headless fixture" || r.BrowserVersion == "" || r.Format != o.format {
 		return r, errors.New("fixture outcome not verified")
 	}
 	return r, nil
 }
-
-func saveArtifact(path, format, encoded string) (int, error) {
+func saveArtifact(path, format, encoded string) (int, string, error) {
 	raw, err := base64.StdEncoding.DecodeString(encoded)
 	if err != nil {
-		return 0, err
+		return 0, "", err
 	}
 	if len(raw) == 0 || len(raw) > maxOutput {
-		return 0, errors.New("invalid artifact length")
+		return 0, "", errors.New("invalid artifact length")
 	}
 	if format == "png" && !bytes.HasPrefix(raw, []byte{137, 80, 78, 71, 13, 10, 26, 10}) {
-		return 0, errors.New("invalid PNG signature")
+		return 0, "", errors.New("invalid PNG signature")
 	}
 	if format == "pdf" && !bytes.HasPrefix(raw, []byte("%PDF-")) {
-		return 0, errors.New("invalid PDF signature")
+		return 0, "", errors.New("invalid PDF signature")
 	}
 	if format != "png" && format != "pdf" {
-		return 0, errors.New("unsupported artifact")
+		return 0, "", errors.New("unsupported artifact")
 	}
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
-		return 0, err
+		return 0, "", err
 	}
 	n, writeErr := f.Write(raw)
 	closeErr := f.Close()
 	if writeErr != nil {
-		return n, writeErr
+		return n, "", writeErr
 	}
 	if closeErr != nil {
-		return n, closeErr
+		return n, "", closeErr
 	}
 	if n != len(raw) {
-		return n, io.ErrShortWrite
+		return n, "", io.ErrShortWrite
 	}
-	return n, nil
+	digest := sha256.Sum256(raw)
+	return n, hex.EncodeToString(digest[:]), nil
 }
-
-func run(args []string, out io.Writer) error {
-	mode, format, output, err := parse(args)
+func run(ctx context.Context, args []string, out io.Writer) error {
+	o, err := parse(args)
 	if err != nil {
 		return err
 	}
 	enc := json.NewEncoder(out)
-	if mode == "engines" {
-		return enc.Encode([]map[string]string{{"engine": "chromium", "status": "fixture-preview"}, {"engine": "firefox", "status": "planned"}, {"engine": "webkit", "status": "planned"}, {"engine": "servo", "status": "research"}})
+	if o.mode == "engines" {
+		return enc.Encode(capabilities)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
-	defer cancel()
-	r, err := worker(ctx, mode, format)
+	if o.mode == "matrix" {
+		results := []result{}
+		for _, c := range capabilities {
+			if !supports(c.Engine, "json") {
+				continue
+			}
+			r, e := worker(ctx, options{mode: "fixture", engine: c.Engine, format: "json", timeout: maxTimeout})
+			if e != nil {
+				return fmt.Errorf("%s: %w", c.Engine, e)
+			}
+			results = append(results, r)
+		}
+		return enc.Encode(results)
+	}
+	r, err := worker(ctx, o)
 	if err != nil {
 		return err
 	}
-	if output != "" {
-		n, err := saveArtifact(output, format, r.Artifact)
-		if err != nil {
-			return err
+	if o.output != "" {
+		n, digest, e := saveArtifact(o.output, o.format, r.Artifact)
+		if e != nil {
+			return e
 		}
-		r.Output = output
+		r.Output = o.output
 		r.Bytes = n
+		r.SHA256 = digest
 	}
 	r.Artifact = ""
 	return enc.Encode(r)
 }
-
 func main() {
-	if err := run(os.Args[1:], os.Stdout); err != nil {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := run(ctx, os.Args[1:], os.Stdout); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}

@@ -5,3 +5,5 @@
 - Go CLI doctor, engine capability inventory and JSON/PNG/PDF fixture commands.
 - Explicit sandbox requirement and input allowlist; no untrusted website navigation.
 - Tests for argument boundaries, artifact no-overwrite and output bounds.
+- EngineFlow fixture matrix: Chromium, Firefox and WebKit, explicit engine/format selection, before/after verification and duration.
+- Worker deadlines, signal cancellation, private scratch cleanup, SHA-256 artifact receipts and opt-in multi-engine runtime verification.
