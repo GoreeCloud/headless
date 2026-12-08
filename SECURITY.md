@@ -23,3 +23,6 @@ Owner-private lock and fsynced isolated-unit journal before launch; check on ser
 
 ## Authenticated workflows
 POST /v1/workflows and scoped console submission reuse the fixed-plan parser, local authentication, strict Origin/Host boundary, one active job/8 retained records, cancellation and recovery interlock. Isolated-only service requires isolated-only plan and each step isolated Chromium. Workflow errors preserve cleanup sentinel identity and latch admission on uncertainty; no fallback or retries. Each step acquires the shared state-directory worker lock. No persistent plans/history, arbitrary navigation, workflow code or remote endpoint.
+
+## VisualGuard
+Bounded local PNG comparator; authenticated retained-job comparison accepts only distinct successful PNG IDs and an explicit bounded threshold, verifies input digests and 800x600 fixture dimensions, one comparison at a time and bounded mask response. Existing Host/Origin and bearer boundary. No paths, uploads or remote requests in API. No persistent baselines. CLI artifact output is complete-file exclusive publication within a trusted local destination parent.

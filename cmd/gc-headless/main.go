@@ -266,25 +266,16 @@ func saveArtifact(path, format, encoded string) (int, string, error) {
 	if err != nil {
 		return 0, "", err
 	}
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
-	if err != nil {
+	if err = publishArtifact(path, raw); err != nil {
 		return 0, "", err
 	}
-	n, writeErr := f.Write(raw)
-	closeErr := f.Close()
-	if writeErr != nil {
-		return n, "", writeErr
-	}
-	if closeErr != nil {
-		return n, "", closeErr
-	}
-	if n != len(raw) {
-		return n, "", io.ErrShortWrite
-	}
 	digest := sha256.Sum256(raw)
-	return n, hex.EncodeToString(digest[:]), nil
+	return len(raw), hex.EncodeToString(digest[:]), nil
 }
 func run(ctx context.Context, args []string, out io.Writer) error {
+	if len(args) > 0 && args[0] == "visual" {
+		return visualRun(ctx, args[1:], out)
+	}
 	if len(args) > 0 && args[0] == "recovery" {
 		return recoveryRun(ctx, args[1:], out)
 	}

@@ -65,16 +65,17 @@ type job struct {
 	artifact []byte
 }
 type fixtureService struct {
-	policy  string
-	blocked bool
-	mu      sync.Mutex
-	jobs    map[string]*job
-	active  bool
-	closing bool
-	wg      sync.WaitGroup
-	ctx     context.Context
-	token   string
-	runner  func(context.Context, options) (result, error)
+	visualMu sync.Mutex
+	policy   string
+	blocked  bool
+	mu       sync.Mutex
+	jobs     map[string]*job
+	active   bool
+	closing  bool
+	wg       sync.WaitGroup
+	ctx      context.Context
+	token    string
+	runner   func(context.Context, options) (result, error)
 }
 
 func newService(ctx context.Context, token string, runner func(context.Context, options) (result, error)) *fixtureService {
@@ -104,6 +105,7 @@ func (s *fixtureService) handler() http.Handler {
 	mux.HandleFunc("GET /v1/overview", s.overview)
 	mux.HandleFunc("POST /v1/jobs", s.create)
 	mux.HandleFunc("POST /v1/workflows", s.createWorkflow)
+	mux.HandleFunc("POST /v1/visual/compare", s.compareJobs)
 	mux.HandleFunc("GET /v1/jobs/{id}", s.get)
 	mux.HandleFunc("DELETE /v1/jobs/{id}", s.cancelOrRemove)
 	mux.HandleFunc("GET /v1/jobs/{id}/artifact", s.download)

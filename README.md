@@ -160,3 +160,22 @@ npm run test:isolated-workflow-studio
 ```
 
 POST /v1/workflows accepts the existing version 1 JSON plan (16 KiB maximum); returns 202 and a job ID/Location. GET /v1/jobs/{id}, GET /v1/overview and DELETE /v1/jobs/{id} handle status, cancellation and removal. The console bridge adds POST /console/workflows with existing authentication and origin protection. Job kind=workflow, format=json, workflow has planned/completed/status and ordered step receipts. No downloadable binary artifact. All steps validated before admission. One active fixture or workflow per service; eight shared retained records, terminal TTL ten minutes on job API activity. Each step uses the shared recovery lock; other local clients/processes can contend between steps. No queue, persistence, remote access or arbitrary browsing. The workflow keeps partial receipts when a later step fails and stops on cleanup uncertainty, which blocks further service admission.
+
+
+## VisualGuard
+
+Compare trusted, equal-sized local PNGs with the CLI:
+
+```sh
+./bin/gc-headless visual compare --baseline baseline.png --candidate candidate.png --diff changes.png
+npm run test:visual
+npm run test:visual-console
+```
+
+Default zero changed pixels; --max-changed-bps accepts integers 0–10000 (160 = 1.60%). Each input is limited to 4 MiB and four million decoded pixels. Exact canonical premultiplied RGBA comparison reports both SHA-256 hashes, dimensions, count, percentage and change bounds. No resizing or perceptual similarity. Above threshold returns JSON and nonzero exit. Optional PNG mask uses magenta for changed pixels and gray for unchanged pixels. Prefer the same engine/version, viewport, fonts and profile when comparing; cross-engine differences are observations, not necessarily defects.
+
+In the paired console, select two distinct successful retained PNG jobs in VisualGuard, set the threshold and compare. POST /v1/visual/compare and scoped POST /console/visual/compare accept baselineId, candidateId and maxChangedBps. The service verifies each retained artifact digest and fixed 800x600 dimensions, permits one comparison at a time, bounds the mask to 256 KiB, and returns a comparison receipt, base64 PNG mask and its SHA-256. The Go SDK verifies the mask and request identity. Both within-threshold and above-threshold results return HTTP 200; invalid requests and unavailable artifacts are rejected. Comparisons do not launch browser workers and do not create retained job records. Inputs are restricted to the existing authenticated inventory; no arbitrary paths or uploads. Results are temporary, no persistent baselines, automatic monitoring or remote access.
+
+CLI artifact and mask output now uses a complete, synced private temporary file and exclusive hard-link publication, requiring a trusted destination parent and compatible local filesystem. Existing destination files are never replaced. A post-publication sync failure reports uncertainty rather than deleting a complete output. Browser-managed console downloads are unchanged.
+
+The live visual regression suites use exact self-comparison and an explicit 1-basis-point repeat-capture allowance for small renderer variability. This is a test-only policy; the product default remains zero. Cross-engine acceptance tests derive the threshold from measured differences rather than assume a universal pixel count.

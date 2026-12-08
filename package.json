@@ -21,7 +21,9 @@
     "test:workflow": "node workers/verify-workflow.cjs",
     "test:recovery": "node workers/verify-recovery.cjs",
     "test:workflow-studio": "node workers/verify-workflow-studio.cjs",
-    "test:isolated-workflow-studio": "node workers/verify-workflow-studio.cjs --isolated"
+    "test:isolated-workflow-studio": "node workers/verify-workflow-studio.cjs --isolated",
+    "test:visual": "node workers/verify-visual.cjs",
+    "test:visual-console": "node workers/verify-visual-console.cjs"
   },
   "dependencies": {
     "playwright-core": "1.65.2",
