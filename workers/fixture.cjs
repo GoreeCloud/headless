@@ -18,29 +18,38 @@ async function execute(options) {
   if (version !== PIN) throw new Error('Unqualified Playwright dependency version');
   if (options.mode === 'doctor') return {engine:'chromium',playwright:version,scope:'fixed-fixture-only',sandboxRequired:true};
   const start=process.hrtime.bigint();
+  const trace=[];
+  const mark=stage=>trace.push({stage,elapsedMs:Number((process.hrtime.bigint()-start)/1000000n)});
   const type=ENGINES.get(options.engine);
   if (!type || !FORMATS.has(options.format) || (options.format === 'pdf' && options.engine !== 'chromium')) throw new Error('Unsupported engine/format');
   let browser, context, result;
   try {
     const launch={headless:true,timeout:20000,handleSIGINT:true,handleSIGTERM:true,handleSIGHUP:true};
     if (options.engine === 'chromium') launch.chromiumSandbox=true;
-    browser=await type.launch(launch);
+    browser=await type.launch(launch);mark("browser_launched");
     context=await browser.newContext({viewport:{width:800,height:600},deviceScaleFactor:1,offline:true,serviceWorkers:'block',acceptDownloads:false});
     await context.route('**/*', route=>route.abort());
     const page=await context.newPage();
     page.setDefaultTimeout(5000);
     await page.setContent(FIXTURE,{waitUntil:'domcontentloaded',timeout:5000});
+    mark("fixture_rendered");
     const before=await page.getByRole('status').textContent();
+    const semanticBefore=await page.locator("main").ariaSnapshot({timeout:5000});mark("before_observed");
     if (before !== 'ready') throw new Error('Unexpected initial fixture state');
     await page.getByRole('button',{name:'Verify action'}).click();
+    mark("action_completed");
     const state=await page.getByRole('status').textContent(), title=await page.title();
+    const semanticAfter=await page.locator("main").ariaSnapshot({timeout:5000});
     if (state !== 'verified' || title !== 'Headless fixture') throw new Error('Fixture verification failed');
-    result={engine:options.engine,browserVersion:browser.version(),playwright:version,title,before,state,format:options.format,scope:'fixed-fixture-only'};
+    mark("after_verified");
+    result={semantic:{before:semanticBefore,after:semanticAfter},trace,engine:options.engine,browserVersion:browser.version(),playwright:version,title,before,state,format:options.format,scope:'fixed-fixture-only'};
     if (options.format === 'png') result.artifact=(await page.screenshot({type:'png',timeout:5000})).toString('base64');
     if (options.format === 'pdf') result.artifact=(await page.pdf({format:'A4',printBackground:true})).toString('base64');
+    mark("artifact_ready");
   } finally {
     try { if(context) await context.close(); } finally { if(browser) await browser.close(); }
   }
+  mark("browser_closed");
   result.durationMs=Number((process.hrtime.bigint()-start)/1000000n);
   return result;
 }

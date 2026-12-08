@@ -13,7 +13,8 @@
     "test:service": "node workers/verify-service.cjs",
     "test:client": "node workers/verify-client.cjs",
     "build:console": "node web/build.cjs",
-    "test:console": "node workers/verify-console.cjs"
+    "test:console": "node workers/verify-console.cjs",
+    "test:isolation": "node workers/verify-isolation.cjs"
   },
   "dependencies": {
     "playwright-core": "1.65.2",

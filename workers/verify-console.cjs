@@ -44,6 +44,10 @@ async function stop(p){if(!p)return;p.child.kill('SIGTERM');const [code]=await p
    await page.getByLabel('Output format').selectOption(engine==='chromium'?'pdf':'png');
    await page.getByRole('button',{name:'Run fixture'}).click();
    await page.getByText('Succeeded',{exact:true}).waitFor({timeout:55000});
+   await page.getByText("Execution evidence",{exact:true}).click();
+   await page.getByText("TraceFlow timeline",{exact:true}).waitFor();
+   assert.match(await page.locator(".snapshots").innerText(),/status: verified/);
+   assert.equal(await page.locator(".evidence ol li").count(),7);
    const downloadPromise=page.waitForEvent('download');
    await page.getByRole('button',{name:'Download',exact:true}).click();
    const download=await downloadPromise;const file=path.join(temp,download.suggestedFilename());await download.saveAs(file);
