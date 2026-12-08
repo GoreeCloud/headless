@@ -7,3 +7,5 @@ Private per-worker scratch cleanup, bounded deadlines and graceful cancellation 
 
 ## Local API boundary
 Owner-only Unix socket and token directory; random 256-bit bearer token, constant-time comparison, localhost Host and Origin rejection, no CORS, no TCP listener. Fixed request schema, 4 KiB body limit, bounded HTTP timeouts, one worker, eight retained jobs, memory-only artifacts, sanitized errors and attachment-only retrieval. No general website input. Same-UID processes remain within the trust boundary. Token is not a substitute for GoreeCloud Identity, multi-tenant security, or independent browser egress/resource containment. Do not expose via a reverse proxy.
+
+The local client checks current-UID ownership, directory/socket/token permissions, opens token without following symlinks, uses Unix-only transport and refuses redirects. Trusted runtime parent directories and same-UID processes are in scope of trust. Artifacts verified against job receipts before exclusive writes. No browser bridge or TCP exposure.

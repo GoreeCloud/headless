@@ -97,7 +97,7 @@ func parse(args []string) (options, error) {
 		return o, nil
 	}
 	if len(args) == 0 || args[0] != "fixture" {
-		return o, errors.New("usage: gc-headless serve | doctor | engines list | matrix | fixture [--engine chromium|firefox|webkit --format json|png|pdf --output FILE --timeout DURATION]")
+		return o, errors.New("usage: gc-headless client | serve | doctor | engines list | matrix | fixture [--engine chromium|firefox|webkit --format json|png|pdf --output FILE --timeout DURATION]")
 	}
 	o.mode = "fixture"
 	f := flag.NewFlagSet("fixture", flag.ContinueOnError)
@@ -231,6 +231,9 @@ func saveArtifact(path, format, encoded string) (int, string, error) {
 	return n, hex.EncodeToString(digest[:]), nil
 }
 func run(ctx context.Context, args []string, out io.Writer) error {
+	if len(args) > 0 && args[0] == "client" {
+		return clientRun(ctx, args[1:], out)
+	}
 	if len(args) == 1 && args[0] == "serve" {
 		return serve(ctx, out)
 	}

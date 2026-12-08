@@ -9,3 +9,4 @@
 - Worker deadlines, signal cancellation, private scratch cleanup, SHA-256 artifact receipts and opt-in multi-engine runtime verification.
 - Owner-private Unix-socket fixture API with bearer authentication, one active job, bounded retained results, cancellation, artifact retrieval and explicit removal.
 - Local service integration tests and retention/admission/source tests.
+- Native Go local API SDK, CLI client, authenticated overview inventory and independently verified exclusive artifact download.

@@ -1,0 +1,209 @@
+// SPDX-License-Identifier: Apache-2.0
+// Package client provides an owner-local Unix socket client for Headless fixtures.
+package client
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"syscall"
+	"time"
+)
+
+const maxResponse = 4 << 20
+
+type Request struct {
+	Engine    string `json:"engine"`
+	Format    string `json:"format"`
+	TimeoutMs int64  `json:"timeoutMs"`
+}
+type Result struct {
+	Engine         string `json:"engine"`
+	BrowserVersion string `json:"browserVersion"`
+	State          string `json:"state"`
+	Before         string `json:"before"`
+	DurationMs     int64  `json:"durationMs"`
+	Bytes          int    `json:"bytes"`
+	SHA256         string `json:"sha256"`
+}
+type Job struct {
+	ID       string     `json:"id"`
+	State    string     `json:"state"`
+	Engine   string     `json:"engine"`
+	Format   string     `json:"format"`
+	Created  time.Time  `json:"created"`
+	Finished *time.Time `json:"finished,omitempty"`
+	Result   *Result    `json:"result,omitempty"`
+	Error    string     `json:"error,omitempty"`
+}
+type Engine struct {
+	Engine  string   `json:"engine"`
+	Status  string   `json:"status"`
+	Formats []string `json:"formats"`
+}
+type Overview struct {
+	Scope     string `json:"scope"`
+	Active    int    `json:"active"`
+	Retained  int    `json:"retained"`
+	Limit     int    `json:"limit"`
+	Accepting bool   `json:"accepting"`
+	Jobs      []Job  `json:"jobs"`
+}
+type Client struct {
+	http  *http.Client
+	token string
+}
+
+func ownerMode(info os.FileInfo, mode os.FileMode) bool {
+	st, ok := info.Sys().(*syscall.Stat_t)
+	return ok && st.Uid == uint32(os.Geteuid()) && info.Mode() == mode
+}
+func privatePath(path string, mode os.FileMode) error {
+	i, e := os.Lstat(path)
+	if e != nil || !ownerMode(i, mode) {
+		return errors.New("unsafe runtime path or permissions")
+	}
+	return nil
+}
+
+// Open trusts only an explicitly selected runtime directory owned by the current UID.
+// Same-UID processes and trusted parent paths remain within the trust boundary.
+func Open(dir string) (*Client, error) {
+	if !filepath.IsAbs(dir) {
+		return nil, errors.New("runtime directory must be absolute")
+	}
+	dir = filepath.Clean(dir)
+	if e := privatePath(dir, os.ModeDir|0700); e != nil {
+		return nil, e
+	}
+	sock := filepath.Join(dir, "api.sock")
+	if e := privatePath(sock, os.ModeSocket|0600); e != nil {
+		return nil, e
+	}
+	tokenPath := filepath.Join(dir, "token")
+	fd, e := syscall.Open(tokenPath, syscall.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK|syscall.O_CLOEXEC, 0)
+	if e != nil {
+		return nil, errors.New("cannot read owner token")
+	}
+	f := os.NewFile(uintptr(fd), "token")
+	defer f.Close()
+	i, e := f.Stat()
+	if e != nil || !ownerMode(i, 0600) || i.Size() != 64 {
+		return nil, errors.New("unsafe token file")
+	}
+	b, e := io.ReadAll(io.LimitReader(f, 65))
+	if e != nil || len(b) != 64 {
+		return nil, errors.New("invalid token")
+	}
+	if _, e = hex.DecodeString(string(b)); e != nil {
+		return nil, errors.New("invalid token")
+	}
+	transport := &http.Transport{DisableKeepAlives: true, DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
+		if e := privatePath(sock, os.ModeSocket|0600); e != nil {
+			return nil, e
+		}
+		return (&net.Dialer{Timeout: 3 * time.Second}).DialContext(ctx, "unix", sock)
+	}, ResponseHeaderTimeout: 5 * time.Second}
+	return &Client{http: &http.Client{Transport: transport, Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, token: string(b)}, nil
+}
+func (c *Client) call(ctx context.Context, method, route string, body any, allowed ...int) ([]byte, error) {
+	var reader io.Reader
+	if body != nil {
+		b, e := json.Marshal(body)
+		if e != nil {
+			return nil, e
+		}
+		reader = bytes.NewReader(b)
+	}
+	r, e := http.NewRequestWithContext(ctx, method, "http://localhost"+route, reader)
+	if e != nil {
+		return nil, e
+	}
+	r.Header.Set("Authorization", "Bearer "+c.token)
+	if body != nil {
+		r.Header.Set("Content-Type", "application/json")
+	}
+	resp, e := c.http.Do(r)
+	if e != nil {
+		return nil, errors.New("local API request failed")
+	}
+	defer resp.Body.Close()
+	data, e := io.ReadAll(io.LimitReader(resp.Body, maxResponse+1))
+	if e != nil || len(data) > maxResponse {
+		return nil, errors.New("API response exceeds limit or cannot be read")
+	}
+	for _, status := range allowed {
+		if resp.StatusCode == status {
+			return data, nil
+		}
+	}
+	return nil, fmt.Errorf("local API returned HTTP %d", resp.StatusCode)
+}
+func getJSON[T any](ctx context.Context, c *Client, method, route string, body any, status int) (T, error) {
+	var v T
+	b, e := c.call(ctx, method, route, body, status)
+	if e != nil {
+		return v, e
+	}
+	e = json.Unmarshal(b, &v)
+	return v, e
+}
+func validID(id string) bool {
+	if len(id) != 32 {
+		return false
+	}
+	_, e := hex.DecodeString(id)
+	return e == nil
+}
+func (c *Client) Health(ctx context.Context) (map[string]string, error) {
+	return getJSON[map[string]string](ctx, c, "GET", "/v1/health", nil, 200)
+}
+func (c *Client) Engines(ctx context.Context) ([]Engine, error) {
+	return getJSON[[]Engine](ctx, c, "GET", "/v1/engines", nil, 200)
+}
+func (c *Client) Overview(ctx context.Context) (Overview, error) {
+	return getJSON[Overview](ctx, c, "GET", "/v1/overview", nil, 200)
+}
+func (c *Client) Submit(ctx context.Context, q Request) (Job, error) {
+	return getJSON[Job](ctx, c, "POST", "/v1/jobs", q, 202)
+}
+func (c *Client) Job(ctx context.Context, id string) (Job, error) {
+	if !validID(id) {
+		return Job{}, errors.New("invalid job ID")
+	}
+	return getJSON[Job](ctx, c, "GET", "/v1/jobs/"+id, nil, 200)
+}
+func (c *Client) Delete(ctx context.Context, id string) error {
+	if !validID(id) {
+		return errors.New("invalid job ID")
+	}
+	_, e := c.call(ctx, "DELETE", "/v1/jobs/"+id, nil, 202, 204)
+	return e
+}
+func (c *Client) Artifact(ctx context.Context, id string) (Job, []byte, error) {
+	j, e := c.Job(ctx, id)
+	if e != nil {
+		return j, nil, e
+	}
+	if j.ID != id || j.State != "succeeded" || j.Result == nil || (j.Format != "png" && j.Format != "pdf") {
+		return j, nil, errors.New("artifact unavailable")
+	}
+	b, e := c.call(ctx, "GET", "/v1/jobs/"+id+"/artifact", nil, 200)
+	if e != nil {
+		return j, nil, e
+	}
+	sum := sha256.Sum256(b)
+	if len(b) != j.Result.Bytes || hex.EncodeToString(sum[:]) != j.Result.SHA256 {
+		return j, nil, errors.New("artifact integrity mismatch")
+	}
+	return j, b, nil
+}
