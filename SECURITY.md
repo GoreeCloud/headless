@@ -26,3 +26,6 @@ POST /v1/workflows and scoped console submission reuse the fixed-plan parser, lo
 
 ## VisualGuard
 Bounded local PNG comparator; authenticated retained-job comparison accepts only distinct successful PNG IDs and an explicit bounded threshold, verifies input digests and 800x600 fixture dimensions, one comparison at a time and bounded mask response. Existing Host/Origin and bearer boundary. No paths, uploads or remote requests in API. No persistent baselines. CLI artifact output is complete-file exclusive publication within a trusted local destination parent.
+
+## Persistent library
+Explicit owner-local CLI saves, immutable names, 16 records per kind, private 0700 directory / 0600 regular non-symlink files with single link, nonblocking exclusive lock, validated payload digest and bounded records. Complete-file publication, directory sync and readback; unknown entries or corrupt inventory block saves/listing. Digest is not authentication against same-UID writers. Baseline capture only through fixed-fixture worker with recovery gate; manual ChangeSense check preserves baseline and requires matching browser/adapter provenance. Digest-bound explicit removal only. No encryption at rest, remote APIs, automatic replay or synchronization.

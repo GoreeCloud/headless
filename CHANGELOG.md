@@ -18,3 +18,4 @@
 - Durable isolated-worker recovery interlock, owner-local execution lock, strict journal validation, explicit prior-boot acknowledgement and live abrupt-termination test.
 - Authenticated bounded workflow submissions, typed SDK/CLI, shared job inventory, live ordered step evidence and graphical Workflow Studio.
 - VisualGuard local PNG comparison, verified retained-job API and SDK, graphical comparison/mask view and complete-file exclusive artifact publication.
+- Persistent owner-local workflow and baseline CLI libraries, immutable verified records, digest-bound removal and manual ChangeSense fixed-fixture checks.
