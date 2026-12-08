@@ -19,6 +19,8 @@ import (
 )
 
 type consoleAPI interface {
+	Library(context.Context) ([]local.LibraryInfo, error)
+	LibraryAction(context.Context, local.LibraryRequest) (local.LibraryResult, error)
 	CompareVisual(context.Context, local.VisualRequest) (local.VisualResult, error)
 	Overview(context.Context) (local.Overview, error)
 	Engines(context.Context) ([]local.Engine, error)
@@ -101,6 +103,27 @@ func consoleHandler(c consoleAPI, host, token string, assets map[string][]byte) 
 			return
 		}
 		reply(w, 202, v)
+	})
+	api.HandleFunc("GET /console/library", func(w http.ResponseWriter, r *http.Request) {
+		v, e := c.Library(r.Context())
+		if e != nil {
+			reject(w, 409, "library_unavailable")
+			return
+		}
+		reply(w, 200, v)
+	})
+	api.HandleFunc("POST /console/library", func(w http.ResponseWriter, r *http.Request) {
+		q, e := parseLibraryRequest(w, r)
+		if e != nil {
+			reject(w, 400, "invalid_library_request")
+			return
+		}
+		v, e := c.LibraryAction(r.Context(), q)
+		if e != nil {
+			reject(w, 409, "library_operation_rejected")
+			return
+		}
+		reply(w, 200, v)
 	})
 	api.HandleFunc("POST /console/visual/compare", func(w http.ResponseWriter, r *http.Request) {
 		q, e := parseVisualRequest(w, r)

@@ -105,6 +105,8 @@ func (s *fixtureService) handler() http.Handler {
 	mux.HandleFunc("GET /v1/overview", s.overview)
 	mux.HandleFunc("POST /v1/jobs", s.create)
 	mux.HandleFunc("POST /v1/workflows", s.createWorkflow)
+	mux.HandleFunc("GET /v1/library", s.listLibrary)
+	mux.HandleFunc("POST /v1/library", s.libraryAction)
 	mux.HandleFunc("POST /v1/visual/compare", s.compareJobs)
 	mux.HandleFunc("GET /v1/jobs/{id}", s.get)
 	mux.HandleFunc("DELETE /v1/jobs/{id}", s.cancelOrRemove)

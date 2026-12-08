@@ -406,21 +406,25 @@ func libraryRun(ctx context.Context, args []string, out io.Writer) error {
 		if len(args) != 4 || !validLibraryKey(args[1], args[2]) {
 			return usage
 		}
-		_, d, e := s.read(args[1], args[2])
-		if e != nil {
-			return e
-		}
-		if d != args[3] {
-			return errors.New("record digest mismatch; no removal")
-		}
-		if e = os.Remove(s.path(args[1], args[2])); e != nil {
-			return e
-		}
-		if e = syncDir(s.dir); e != nil {
+		if e = s.remove(args[1], args[2], args[3]); e != nil {
 			return e
 		}
 		return enc.Encode(map[string]string{"status": "removed", "kind": args[1], "name": args[2]})
 	default:
 		return fmt.Errorf("%w", usage)
 	}
+}
+
+func (s *libraryStore) remove(kind, name, digest string) error {
+	_, d, e := s.read(kind, name)
+	if e != nil {
+		return e
+	}
+	if d != digest {
+		return errors.New("record digest mismatch; no removal")
+	}
+	if e = os.Remove(s.path(kind, name)); e != nil {
+		return e
+	}
+	return syncDir(s.dir)
 }

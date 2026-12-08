@@ -21,6 +21,9 @@ func (s *fixtureService) createWorkflow(w http.ResponseWriter, r *http.Request) 
 		reject(w, 400, "invalid_workflow")
 		return
 	}
+	s.admitWorkflow(w, p, false)
+}
+func (s *fixtureService) admitWorkflow(w http.ResponseWriter, p workflowPlan, library bool) {
 	if s.policy == isolatedOnlyPolicy && p.Policy != isolatedOnlyPolicy {
 		reject(w, 403, "isolated_policy_required")
 		return
@@ -57,7 +60,11 @@ func (s *fixtureService) createWorkflow(w http.ResponseWriter, r *http.Request) 
 	s.mu.Unlock()
 	go s.executeWorkflow(ctx, j, p)
 	w.Header().Set("Location", "/v1/jobs/"+id)
-	reply(w, 202, view)
+	if library {
+		reply(w, 200, map[string]any{"job": view})
+	} else {
+		reply(w, 202, view)
+	}
 }
 func (s *fixtureService) executeWorkflow(ctx context.Context, j *job, p workflowPlan) {
 	defer s.wg.Done()
