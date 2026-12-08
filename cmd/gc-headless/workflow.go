@@ -94,11 +94,18 @@ func readWorkflow(path string) (workflowPlan, error) {
 	return decodeWorkflow(f)
 }
 func workflowExecute(ctx context.Context, p workflowPlan, runner func(context.Context, options) (result, error)) (workflowResult, error) {
+	return workflowExecuteProgress(ctx, p, runner, nil)
+}
+func workflowExecuteProgress(ctx context.Context, p workflowPlan, runner func(context.Context, options) (result, error), progress func(workflowResult)) (workflowResult, error) {
 	ctx, cancel := context.WithTimeout(ctx, workflowMaxMs*time.Millisecond)
 	defer cancel()
 	out := workflowResult{Version: 1, Policy: p.Policy, Status: "succeeded", Planned: len(p.Steps), Steps: []workflowStepResult{}}
 	for _, s := range p.Steps {
-		r, e := runner(ctx, options{mode: "fixture", engine: s.Engine, format: "json", isolated: s.Profile == isolatedProfile, timeout: time.Duration(s.TimeoutMs) * time.Millisecond})
+		var r result
+		e := ctx.Err()
+		if e == nil {
+			r, e = runner(ctx, options{mode: "fixture", engine: s.Engine, format: "json", isolated: s.Profile == isolatedProfile, timeout: time.Duration(s.TimeoutMs) * time.Millisecond})
+		}
 		if e == nil && s.Profile == isolatedProfile && !validIsolation(r.Isolation) {
 			e = errors.New("invalid isolation receipt")
 		}
@@ -113,12 +120,17 @@ func workflowExecute(ctx context.Context, p workflowPlan, runner func(context.Co
 			}
 			out.Status = "failed"
 			out.Steps = append(out.Steps, workflowStepResult{ID: s.ID, Status: "failed", Error: code})
-			return out, fmt.Errorf("workflow stopped at %s: %s", s.ID, code)
+			return out, fmt.Errorf("workflow stopped at %s: %s: %w", s.ID, code, e)
 		}
 		r.Artifact = ""
 		r.Output = ""
 		out.Steps = append(out.Steps, workflowStepResult{ID: s.ID, Status: "succeeded", Result: &r})
 		out.Completed++
+		if progress != nil {
+			snapshot := out
+			snapshot.Steps = append([]workflowStepResult(nil), out.Steps...)
+			progress(snapshot)
+		}
 	}
 	return out, nil
 }

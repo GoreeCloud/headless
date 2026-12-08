@@ -19,7 +19,9 @@
     "test:isolated-client": "node workers/verify-client.cjs --isolated",
     "test:isolated-service": "node workers/verify-service.cjs --isolated",
     "test:workflow": "node workers/verify-workflow.cjs",
-    "test:recovery": "node workers/verify-recovery.cjs"
+    "test:recovery": "node workers/verify-recovery.cjs",
+    "test:workflow-studio": "node workers/verify-workflow-studio.cjs",
+    "test:isolated-workflow-studio": "node workers/verify-workflow-studio.cjs --isolated"
   },
   "dependencies": {
     "playwright-core": "1.65.2",

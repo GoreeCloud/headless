@@ -78,3 +78,8 @@ func TestConsoleBoundary(t *testing.T) {
 		t.Fatal(w.Code)
 	}
 }
+
+func (f *fakeConsole) SubmitWorkflow(_ context.Context, p local.WorkflowPlan) (local.Job, error) {
+	f.submitted = true
+	return local.Job{Kind: "workflow"}, nil
+}

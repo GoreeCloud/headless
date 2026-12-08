@@ -61,16 +61,43 @@ type Result struct {
 	Bytes          int          `json:"bytes"`
 	SHA256         string       `json:"sha256"`
 }
+type WorkflowStep struct {
+	ID        string `json:"id"`
+	Engine    string `json:"engine"`
+	Profile   string `json:"profile"`
+	TimeoutMs int64  `json:"timeoutMs"`
+}
+type WorkflowPlan struct {
+	Version int            `json:"version"`
+	Policy  string         `json:"policy"`
+	Steps   []WorkflowStep `json:"steps"`
+}
+type WorkflowStepResult struct {
+	ID     string  `json:"id"`
+	Status string  `json:"status"`
+	Result *Result `json:"result,omitempty"`
+	Error  string  `json:"error,omitempty"`
+}
+type WorkflowResult struct {
+	Version   int                  `json:"version"`
+	Policy    string               `json:"policy"`
+	Status    string               `json:"status"`
+	Planned   int                  `json:"planned"`
+	Completed int                  `json:"completed"`
+	Steps     []WorkflowStepResult `json:"steps"`
+}
 type Job struct {
-	Profile  string     `json:"profile"`
-	ID       string     `json:"id"`
-	State    string     `json:"state"`
-	Engine   string     `json:"engine"`
-	Format   string     `json:"format"`
-	Created  time.Time  `json:"created"`
-	Finished *time.Time `json:"finished,omitempty"`
-	Result   *Result    `json:"result,omitempty"`
-	Error    string     `json:"error,omitempty"`
+	Kind     string          `json:"kind,omitempty"`
+	Workflow *WorkflowResult `json:"workflow,omitempty"`
+	Profile  string          `json:"profile"`
+	ID       string          `json:"id"`
+	State    string          `json:"state"`
+	Engine   string          `json:"engine"`
+	Format   string          `json:"format"`
+	Created  time.Time       `json:"created"`
+	Finished *time.Time      `json:"finished,omitempty"`
+	Result   *Result         `json:"result,omitempty"`
+	Error    string          `json:"error,omitempty"`
 }
 type Engine struct {
 	Engine  string   `json:"engine"`
@@ -235,4 +262,8 @@ func (c *Client) Artifact(ctx context.Context, id string) (Job, []byte, error) {
 		return j, nil, errors.New("artifact integrity mismatch")
 	}
 	return j, b, nil
+}
+
+func (c *Client) SubmitWorkflow(ctx context.Context, p WorkflowPlan) (Job, error) {
+	return getJSON[Job](ctx, c, "POST", "/v1/workflows", p, 202)
 }

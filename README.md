@@ -131,7 +131,7 @@ The default mixed policy preserves existing standard fixture clients, while expl
 npm run test:workflow
 ```
 
-Version 1 JSON plans: explicit mixed or isolated-only policy, one to four unique named steps, explicit engine and profile, 250ms–45s per step and at most 90s summed deadlines. Input is a regular non-symlink file up to 16 KiB. Entire plan validated before execution; sequential JSON-only fixed fixtures, no arbitrary URL/script, filesystem output, loops, retry or workflow API. Ordered receipts, stop on first failure with nonzero exit and partial structured evidence. Cleanup can add bounded time beyond execution deadline. Workflow Studio graphical editor and persistence remain planned.
+Version 1 JSON plans: explicit mixed or isolated-only policy, one to four unique named steps, explicit engine and profile, 250ms–45s per step and at most 90s summed deadlines. Input is a regular non-symlink file up to 16 KiB. Entire plan validated before execution; sequential JSON-only fixed fixtures, no arbitrary URL/script, filesystem output, loops or automatic retry. Ordered receipts, stop on first failure with nonzero exit and partial structured evidence. Cleanup can add bounded time beyond execution deadline. Workflow Studio and the local workflow API are described below; persistence remains planned.
 
 The isolated profile now masks the original home and checkout, binds only the resolved Node executable, two worker scripts, Playwright Core package and pinned Chromium headless-shell revision 1255 read-only, and uses a fresh scratch home. The worker checks /home is an empty tmpfs and the host home and checkout are absent. The replacement tmpfs need not itself be read-only because it is not the host home. Requires qualified Linux /home checkout, /tmp scratch, existing pinned browser and default cache. Runtime input directories are trusted. Other filesystem locations, special mounts, disk usage, crash recovery and same-UID security remain unqualified. No arbitrary browsing or production use. On uncertain unit cleanup preserve scratch for investigation rather than remove in-use state.
 
@@ -145,3 +145,18 @@ npm run test:recovery
 ```
 
 A pending same-boot record blocks execution even if its unit appears absent. Inspect the recorded unit privately; do not stop unrelated units, remove the journal, or change configuration to bypass it. If the owner independently authorizes and completes a reboot, `gc-headless recovery acknowledge-reboot` checks that the recorded boot ID differs and the exact unit is absent before removing the prior-boot record. No automatic reboot, worker stop, scratch deletion or job replay is performed by acknowledgement. Malformed records require investigation. The test deliberately interrupts only its own synthetic isolated CLI with a separate temporary state directory, proves restart rejection, stops only the exact test-owned unit and cleans test-owned files. Run in a qualified idle development environment. Actual host reboot/power-loss recovery has not been tested.
+
+
+## Authenticated Workflow Studio
+
+Start the existing local service and optional console. In the paired console, Workflow Studio provides isolated and cross-browser templates, step add/remove/reorder, explicit profiles, engine selection and deadlines. The isolated-only service locks the policy and rejects mixed plans. Each workflow is a single retained job with ordered step results and partial evidence on failure or cancellation; poll the existing overview and job routes. No durable workflow storage or automatic replay.
+
+```sh
+./bin/gc-headless client --runtime "$RUNTIME" workflow examples/workflows/isolated-check.json
+./bin/gc-headless client --runtime "$RUNTIME" job "$JOB_ID"
+./bin/gc-headless client --runtime "$RUNTIME" delete "$JOB_ID"
+npm run test:workflow-studio
+npm run test:isolated-workflow-studio
+```
+
+POST /v1/workflows accepts the existing version 1 JSON plan (16 KiB maximum); returns 202 and a job ID/Location. GET /v1/jobs/{id}, GET /v1/overview and DELETE /v1/jobs/{id} handle status, cancellation and removal. The console bridge adds POST /console/workflows with existing authentication and origin protection. Job kind=workflow, format=json, workflow has planned/completed/status and ordered step receipts. No downloadable binary artifact. All steps validated before admission. One active fixture or workflow per service; eight shared retained records, terminal TTL ten minutes on job API activity. Each step uses the shared recovery lock; other local clients/processes can contend between steps. No queue, persistence, remote access or arbitrary browsing. The workflow keeps partial receipts when a later step fails and stops on cleanup uncertainty, which blocks further service admission.
