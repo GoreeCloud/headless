@@ -20,3 +20,6 @@ Workflow plans are fully validated before execution, explicit policy/profile, 16
 
 ## Durable recovery gate
 Owner-private lock and fsynced isolated-unit journal before launch; check on service startup and all fixture workers sharing the configured local state directory. No silent same-boot reset, no malformed record fallback, no automatic reboot or deletion of potentially active scratch. Acknowledge only after a different boot and confirmed exact unit absence. Standard worker descendants, full power-loss recovery, persistent job state and same-UID adversaries remain unqualified. Changing XDG_STATE_HOME is not a recovery mechanism.
+
+## Authenticated workflows
+POST /v1/workflows and scoped console submission reuse the fixed-plan parser, local authentication, strict Origin/Host boundary, one active job/8 retained records, cancellation and recovery interlock. Isolated-only service requires isolated-only plan and each step isolated Chromium. Workflow errors preserve cleanup sentinel identity and latch admission on uncertainty; no fallback or retries. Each step acquires the shared state-directory worker lock. No persistent plans/history, arbitrary navigation, workflow code or remote endpoint.

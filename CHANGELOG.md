@@ -16,3 +16,4 @@
 - Isolated execution through API, SDK and console, isolated-only admission policy, cleanup uncertainty latch and verified read-only host mounts.
 - Masked host home and checkout, narrow read-only runtime binds, verified fresh private home and bounded sequential JSON workflow runner.
 - Durable isolated-worker recovery interlock, owner-local execution lock, strict journal validation, explicit prior-boot acknowledgement and live abrupt-termination test.
+- Authenticated bounded workflow submissions, typed SDK/CLI, shared job inventory, live ordered step evidence and graphical Workflow Studio.

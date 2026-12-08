@@ -22,6 +22,7 @@ type consoleAPI interface {
 	Overview(context.Context) (local.Overview, error)
 	Engines(context.Context) ([]local.Engine, error)
 	Submit(context.Context, local.Request) (local.Job, error)
+	SubmitWorkflow(context.Context, local.WorkflowPlan) (local.Job, error)
 	Delete(context.Context, string) error
 	Artifact(context.Context, string) (local.Job, []byte, error)
 }
@@ -73,6 +74,27 @@ func consoleHandler(c consoleAPI, host, token string, assets map[string][]byte) 
 			return
 		}
 		v, e := c.Submit(r.Context(), q)
+		if e != nil {
+			reject(w, 409, "submission_rejected")
+			return
+		}
+		reply(w, 202, v)
+	})
+	api.HandleFunc("POST /console/workflows", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Content-Type") != "application/json" {
+			reject(w, 415, "json_required")
+			return
+		}
+		p, e := decodeWorkflow(http.MaxBytesReader(w, r.Body, workflowMaxBytes))
+		if e != nil {
+			reject(w, 400, "invalid_workflow")
+			return
+		}
+		plan := local.WorkflowPlan{Version: p.Version, Policy: p.Policy}
+		for _, st := range p.Steps {
+			plan.Steps = append(plan.Steps, local.WorkflowStep{ID: st.ID, Engine: st.Engine, Profile: st.Profile, TimeoutMs: st.TimeoutMs})
+		}
+		v, e := c.SubmitWorkflow(r.Context(), plan)
 		if e != nil {
 			reject(w, 409, "submission_rejected")
 			return

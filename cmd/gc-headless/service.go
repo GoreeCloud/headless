@@ -47,15 +47,17 @@ type jobRequest struct {
 	TimeoutMs int64  `json:"timeoutMs"`
 }
 type jobView struct {
-	Profile  string     `json:"profile"`
-	ID       string     `json:"id"`
-	State    string     `json:"state"`
-	Engine   string     `json:"engine"`
-	Format   string     `json:"format"`
-	Created  time.Time  `json:"created"`
-	Finished *time.Time `json:"finished,omitempty"`
-	Result   *result    `json:"result,omitempty"`
-	Error    string     `json:"error,omitempty"`
+	Kind     string          `json:"kind,omitempty"`
+	Workflow *workflowResult `json:"workflow,omitempty"`
+	Profile  string          `json:"profile"`
+	ID       string          `json:"id"`
+	State    string          `json:"state"`
+	Engine   string          `json:"engine"`
+	Format   string          `json:"format"`
+	Created  time.Time       `json:"created"`
+	Finished *time.Time      `json:"finished,omitempty"`
+	Result   *result         `json:"result,omitempty"`
+	Error    string          `json:"error,omitempty"`
 }
 type job struct {
 	view     jobView
@@ -101,6 +103,7 @@ func (s *fixtureService) handler() http.Handler {
 	mux.HandleFunc("GET /v1/engines", func(w http.ResponseWriter, r *http.Request) { reply(w, 200, capabilities) })
 	mux.HandleFunc("GET /v1/overview", s.overview)
 	mux.HandleFunc("POST /v1/jobs", s.create)
+	mux.HandleFunc("POST /v1/workflows", s.createWorkflow)
 	mux.HandleFunc("GET /v1/jobs/{id}", s.get)
 	mux.HandleFunc("DELETE /v1/jobs/{id}", s.cancelOrRemove)
 	mux.HandleFunc("GET /v1/jobs/{id}/artifact", s.download)

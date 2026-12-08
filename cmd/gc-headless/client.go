@@ -71,6 +71,23 @@ func clientRun(ctx context.Context, args []string, out io.Writer) error {
 			return e
 		}
 		return enc.Encode(j)
+	case "workflow":
+		if len(a) != 2 {
+			return errors.New("workflow requires a plan file")
+		}
+		plan, e := readWorkflow(a[1])
+		if e != nil {
+			return e
+		}
+		p := local.WorkflowPlan{Version: plan.Version, Policy: plan.Policy}
+		for _, st := range plan.Steps {
+			p.Steps = append(p.Steps, local.WorkflowStep{ID: st.ID, Engine: st.Engine, Profile: st.Profile, TimeoutMs: st.TimeoutMs})
+		}
+		j, e := c.SubmitWorkflow(ctx, p)
+		if e != nil {
+			return e
+		}
+		return enc.Encode(j)
 	case "job":
 		if len(a) != 2 {
 			return errors.New("job requires ID")
