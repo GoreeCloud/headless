@@ -231,6 +231,9 @@ func saveArtifact(path, format, encoded string) (int, string, error) {
 	return n, hex.EncodeToString(digest[:]), nil
 }
 func run(ctx context.Context, args []string, out io.Writer) error {
+	if len(args) > 0 && args[0] == "console" {
+		return consoleRun(ctx, args[1:], out)
+	}
 	if len(args) > 0 && args[0] == "client" {
 		return clientRun(ctx, args[1:], out)
 	}

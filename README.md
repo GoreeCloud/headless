@@ -74,3 +74,19 @@ npm run test:client
 ```
 
 GET /v1/overview returns an authenticated snapshot of active capacity, retention count, admission state and jobs newest first. Download independently validates SHA-256 and byte count against job metadata, checks artifact signature and writes only new owner-private files. Delete requests cancellation or removes a completed record. This is a console data contract, not a graphical dashboard or remote service.
+
+
+## Graphical local console
+
+```sh
+npm ci --ignore-scripts
+npm run build:console
+go build -o bin/gc-headless ./cmd/gc-headless
+./bin/gc-headless serve
+# In a separate terminal, use the absolute runtime directory printed by serve.
+./bin/gc-headless console --runtime "$RUNTIME"
+```
+
+Open the printed loopback URL on the same host. Privately read the separate pairing file printed by console and enter its contents in the form (do not send, log or put the code in URLs). The pairing code is separate from the underlying Unix-socket service credential and held only in tab memory. Disconnect clears the tab session; stopping the console invalidates its pairing code. The console uses React, pinned GC UI tokens, live overview, engine-specific job forms, cancellation/removal and digest-verified artifact retrieval through the Go SDK. Only synthetic fixtures are accepted. It is explicitly opt-in, binds a random IPv4 loopback port, rejects foreign Host and Origin and unauthenticated API requests, and serves fixed built assets. No reverse proxy or remote access. Stop console and service with Ctrl+C. No permanent listener or deployment.
+
+Build and test locally using `npm run test:console` after building the CLI and console; this launches its own temporary service, bridge, and sandbox-required Chromium UI test, submits real jobs across all three engines and stops its processes. Visual fidelity and full accessibility acceptance, remote auth, production isolation and general browsing remain outstanding.

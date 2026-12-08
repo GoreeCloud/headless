@@ -1,0 +1,1 @@
+Unmodified token stylesheet and MIT license from GoreeCloud/gc-ui commit 3e7b713f0dd8d0308dfaaae91b724f976db319d3 (src/tokens.css and LICENSE). Imported by the local React console; Headless selects the iris accent. No full GC UI compliance claim. Update only after verified upstream review.
