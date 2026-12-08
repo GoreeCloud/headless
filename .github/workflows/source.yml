@@ -22,6 +22,7 @@ jobs:
           node-version: '24.19.0'
       - run: npm ci --ignore-scripts
       - run: npm test
+      - run: npm run build:console
       - run: go test ./...
       - run: go vet ./...
       - run: go build -o bin/gc-headless ./cmd/gc-headless

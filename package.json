@@ -8,12 +8,19 @@
   },
   "scripts": {
     "test": "node --test workers/fixture.test.cjs",
-    "fixture": "node workers/fixture.cjs fixture json",
+    "fixture": "node workers/fixture.cjs fixture chromium json",
     "test:browser": "node workers/verify-runtime.cjs",
     "test:service": "node workers/verify-service.cjs",
-    "test:client": "node workers/verify-client.cjs"
+    "test:client": "node workers/verify-client.cjs",
+    "build:console": "node web/build.cjs",
+    "test:console": "node workers/verify-console.cjs"
   },
   "dependencies": {
-    "playwright-core": "1.65.2"
+    "playwright-core": "1.65.2",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
   }
 }
