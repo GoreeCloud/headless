@@ -117,7 +117,7 @@ func prepareRuntime(scratch string) (string, string, string, []runtimeMount, err
 }
 
 // Launch only the fixed fixture in a uniquely named transient user unit.
-func isolatedCommand(ctx context.Context, o options, scratch string) (*exec.Cmd, func() error, error) {
+func isolatedCommand(ctx context.Context, o options, scratch, unit string) (*exec.Cmd, func() error, error) {
 	if o.engine != "chromium" || o.mode != "fixture" {
 		return nil, nil, errors.New("isolation preview supports Chromium fixtures only")
 	}
@@ -129,11 +129,9 @@ func isolatedCommand(ctx context.Context, o options, scratch string) (*exec.Cmd,
 	if e != nil {
 		return nil, nil, e
 	}
-	id, e := randomHex(16)
-	if e != nil {
-		return nil, nil, e
+	if !unitPattern.MatchString(unit) {
+		return nil, nil, errors.New("invalid owned unit")
 	}
-	unit := "gc-headless-fixture-" + id + ".service"
 	bindings := make([]string, 0, len(mounts))
 	for _, m := range mounts {
 		bindings = append(bindings, m.source+":"+m.target)

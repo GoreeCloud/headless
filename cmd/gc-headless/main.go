@@ -141,6 +141,14 @@ func worker(parent context.Context, o options) (r result, err error) {
 	if st, e := os.Stat(path); e != nil || !st.Mode().IsRegular() {
 		return r, errors.New("run from the Headless checkout root")
 	}
+	guard, err := openRecovery()
+	if err != nil {
+		return r, err
+	}
+	defer guard.close()
+	if err = guard.check(); err != nil {
+		return r, err
+	}
 	// Only a uniquely created, owner-private scratch directory is removed.
 	scratch, err := os.MkdirTemp("", "gc-headless-")
 	if err != nil {
@@ -171,17 +179,27 @@ func worker(parent context.Context, o options) (r result, err error) {
 	cmd.WaitDelay = 5 * time.Second
 	var stopUnit func() error
 	if o.isolated {
-		cmd, stopUnit, err = isolatedCommand(ctx, o, scratch)
+		id, e := randomHex(16)
+		if e != nil {
+			return r, e
+		}
+		unit := "gc-headless-fixture-" + id + ".service"
+		cmd, stopUnit, err = isolatedCommand(ctx, o, scratch, unit)
 		if err != nil {
 			return r, err
 		}
 		cmd.WaitDelay = 5 * time.Second
-		// Explicitly stop the owned transient unit after failure/cancellation.
+		if err = guard.begin(unit); err != nil {
+			return r, err
+		}
+		// Clear the durable record only after the owned unit has stopped.
 		defer func() {
-			if err != nil {
-				if e := stopUnit(); e != nil {
-					err = errors.Join(err, e)
-				}
+			if e := stopUnit(); e != nil {
+				err = errors.Join(err, e)
+				return
+			}
+			if e := guard.clear(); e != nil {
+				err = errors.Join(err, e)
 			}
 		}()
 	}
@@ -267,6 +285,9 @@ func saveArtifact(path, format, encoded string) (int, string, error) {
 	return n, hex.EncodeToString(digest[:]), nil
 }
 func run(ctx context.Context, args []string, out io.Writer) error {
+	if len(args) > 0 && args[0] == "recovery" {
+		return recoveryRun(ctx, args[1:], out)
+	}
 	if len(args) > 0 && args[0] == "workflow" {
 		return workflowRun(ctx, args[1:], out)
 	}
