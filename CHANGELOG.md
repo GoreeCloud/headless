@@ -15,3 +15,4 @@
 - SemanticView fixed-fixture ARIA snapshots, TraceFlow ordered elapsed stages, SDK/API evidence and console detail view.
 - Isolated execution through API, SDK and console, isolated-only admission policy, cleanup uncertainty latch and verified read-only host mounts.
 - Masked host home and checkout, narrow read-only runtime binds, verified fresh private home and bounded sequential JSON workflow runner.
+- Durable isolated-worker recovery interlock, owner-local execution lock, strict journal validation, explicit prior-boot acknowledgement and live abrupt-termination test.

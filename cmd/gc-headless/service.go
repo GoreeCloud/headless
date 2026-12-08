@@ -304,6 +304,9 @@ func serve(ctx context.Context, args []string, out io.Writer) error {
 	if f.NArg() != 0 || (*policy != mixedPolicy && *policy != isolatedOnlyPolicy) {
 		return errors.New("usage: gc-headless serve [--policy mixed|isolated-only]")
 	}
+	if e := recoveryPreflight(); e != nil {
+		return e
+	}
 	// Fresh owner-private directory. No TCP listener and no pre-existing path removal.
 	dir, err := os.MkdirTemp("", "gc-headless-service-")
 	if err != nil {
