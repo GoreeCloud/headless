@@ -8,7 +8,8 @@
   },
   "scripts": {
     "test": "node --test workers/fixture.test.cjs",
-    "fixture": "node workers/fixture.cjs fixture json"
+    "fixture": "node workers/fixture.cjs fixture json",
+    "test:browser": "node workers/verify-runtime.cjs"
   },
   "dependencies": {
     "playwright-core": "1.65.2"
