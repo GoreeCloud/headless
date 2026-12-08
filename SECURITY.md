@@ -1,0 +1,3 @@
+# Security
+
+This developer preview accepts no arbitrary websites, scripts, credentials, or incoming connections. Do not use it for untrusted content or multi-tenant workloads. Do not disable sandboxing to make a test pass. Browser contexts and route interception are not tenant or egress security boundaries. Process-tree containment, SSRF defense, authenticated authorization, resource quotas, secrets handling, and security review remain prerequisites for expanding scope. Report security issues privately through GitHub's security reporting if available; do not publish secrets or sensitive exploit evidence in issues.

@@ -1,0 +1,16 @@
+{
+  "name": "goreecloud-headless-worker",
+  "version": "0.1.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "test": "node --test workers/fixture.test.cjs",
+    "fixture": "node workers/fixture.cjs fixture json"
+  },
+  "dependencies": {
+    "playwright-core": "1.65.2"
+  }
+}

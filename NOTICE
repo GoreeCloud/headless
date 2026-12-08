@@ -1,0 +1,4 @@
+GoreeCloud Headless
+Original project code is licensed under Apache-2.0.
+Uses Playwright Core, Copyright Microsoft Corporation, Apache-2.0.
+Browser binaries are independently installed and are not redistributed by this repository.
