@@ -19,6 +19,7 @@ import (
 )
 
 type consoleAPI interface {
+	CompareVisual(context.Context, local.VisualRequest) (local.VisualResult, error)
 	Overview(context.Context) (local.Overview, error)
 	Engines(context.Context) ([]local.Engine, error)
 	Submit(context.Context, local.Request) (local.Job, error)
@@ -100,6 +101,19 @@ func consoleHandler(c consoleAPI, host, token string, assets map[string][]byte) 
 			return
 		}
 		reply(w, 202, v)
+	})
+	api.HandleFunc("POST /console/visual/compare", func(w http.ResponseWriter, r *http.Request) {
+		q, e := parseVisualRequest(w, r)
+		if e != nil {
+			reject(w, 400, "invalid_visual_request")
+			return
+		}
+		v, e := c.CompareVisual(r.Context(), q)
+		if e != nil {
+			reject(w, 409, "comparison_rejected")
+			return
+		}
+		reply(w, 200, v)
 	})
 	api.HandleFunc("DELETE /console/jobs/{id}", func(w http.ResponseWriter, r *http.Request) {
 		if e := c.Delete(r.Context(), r.PathValue("id")); e != nil {

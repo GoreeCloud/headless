@@ -83,3 +83,7 @@ func (f *fakeConsole) SubmitWorkflow(_ context.Context, p local.WorkflowPlan) (l
 	f.submitted = true
 	return local.Job{Kind: "workflow"}, nil
 }
+
+func (f *fakeConsole) CompareVisual(_ context.Context, q local.VisualRequest) (local.VisualResult, error) {
+	return local.VisualResult{}, nil
+}

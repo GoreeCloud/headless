@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -266,4 +267,58 @@ func (c *Client) Artifact(ctx context.Context, id string) (Job, []byte, error) {
 
 func (c *Client) SubmitWorkflow(ctx context.Context, p WorkflowPlan) (Job, error) {
 	return getJSON[Job](ctx, c, "POST", "/v1/workflows", p, 202)
+}
+
+// VisualGuard compares only two retained, completed PNG jobs.
+type VisualRequest struct {
+	BaselineID    string `json:"baselineId"`
+	CandidateID   string `json:"candidateId"`
+	MaxChangedBps int    `json:"maxChangedBps"`
+}
+type VisualBounds struct {
+	X      int `json:"x"`
+	Y      int `json:"y"`
+	Width  int `json:"width"`
+	Height int `json:"height"`
+}
+type VisualReceipt struct {
+	Version         int           `json:"version"`
+	Status          string        `json:"status"`
+	Width           int           `json:"width"`
+	Height          int           `json:"height"`
+	Pixels          int           `json:"pixels"`
+	ChangedPixels   int           `json:"changedPixels"`
+	ChangedPercent  float64       `json:"changedPercent"`
+	MaxChangedBps   int           `json:"maxChangedBps"`
+	BaselineSHA256  string        `json:"baselineSha256"`
+	CandidateSHA256 string        `json:"candidateSha256"`
+	Bounds          *VisualBounds `json:"bounds,omitempty"`
+}
+type VisualResult struct {
+	BaselineID        string        `json:"baselineId"`
+	CandidateID       string        `json:"candidateId"`
+	Receipt           VisualReceipt `json:"receipt"`
+	Mask              string        `json:"mask"`
+	MaskSHA256        string        `json:"maskSha256"`
+	SameEngineVersion bool          `json:"sameEngineVersion"`
+	SameProfile       bool          `json:"sameProfile"`
+}
+
+func (c *Client) CompareVisual(ctx context.Context, q VisualRequest) (VisualResult, error) {
+	if !validID(q.BaselineID) || !validID(q.CandidateID) || q.BaselineID == q.CandidateID || q.MaxChangedBps < 0 || q.MaxChangedBps > 10000 {
+		return VisualResult{}, errors.New("invalid visual request")
+	}
+	v, e := getJSON[VisualResult](ctx, c, "POST", "/v1/visual/compare", q, 200)
+	if e != nil {
+		return v, e
+	}
+	mask, e := base64.StdEncoding.DecodeString(v.Mask)
+	if e != nil || len(mask) == 0 || len(mask) > 256<<10 || !bytes.HasPrefix(mask, []byte{137, 80, 78, 71, 13, 10, 26, 10}) {
+		return VisualResult{}, errors.New("invalid visual mask")
+	}
+	digest := sha256.Sum256(mask)
+	if v.BaselineID != q.BaselineID || v.CandidateID != q.CandidateID || v.Receipt.MaxChangedBps != q.MaxChangedBps || hex.EncodeToString(digest[:]) != v.MaskSHA256 {
+		return VisualResult{}, errors.New("visual receipt integrity mismatch")
+	}
+	return v, nil
 }
