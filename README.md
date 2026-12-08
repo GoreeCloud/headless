@@ -179,3 +179,20 @@ In the paired console, select two distinct successful retained PNG jobs in Visua
 CLI artifact and mask output now uses a complete, synced private temporary file and exclusive hard-link publication, requiring a trusted destination parent and compatible local filesystem. Existing destination files are never replaced. A post-publication sync failure reports uncertainty rather than deleting a complete output. Browser-managed console downloads are unchanged.
 
 The live visual regression suites use exact self-comparison and an explicit 1-basis-point repeat-capture allowance for small renderer variability. This is a test-only policy; the product default remains zero. Cross-engine acceptance tests derive the threshold from measured differences rather than assume a universal pixel count.
+
+
+## Persistent owner-local library and ChangeSense preview
+
+The native CLI stores up to 16 immutable workflow definitions and 16 captured fixture baselines in ~/.local/state/gc-headless-library (or the existing absolute XDG_STATE_HOME). Explicit saves only. Owner-private directory and files, exclusive nonblocking lock, strict record validation, SHA-256 payload integrity, complete-file exclusive publication. Trusted parent paths, local filesystem and same-UID trust remain required. The digest detects accidental corruption, not a malicious same-UID writer. Baselines are captured only using the existing fixed fixture worker; no arbitrary image import or remote URLs. Each baseline retains engine, profile, browser and adapter versions, verified semantic snapshots and PNG up to 1 MiB; serialized record limit 2 MiB.
+
+```sh
+./bin/gc-headless library save-workflow isolated-check examples/workflows/isolated-check.json
+./bin/gc-headless library list
+./bin/gc-headless library show-workflow isolated-check
+./bin/gc-headless library run-workflow isolated-check
+./bin/gc-headless library capture-baseline chromium-reference chromium isolated
+./bin/gc-headless library check-baseline chromium-reference
+npm run test:library
+```
+
+The optional final integer for check-baseline is a changed-pixel threshold in basis points, default zero. ChangeSense preview captures a fresh fixed fixture using the stored engine/profile, checks matching browser and Playwright versions and compares semantic snapshots and VisualGuard pixels. A change above threshold or semantic difference returns JSON and nonzero exit; a browser/adapter version mismatch requires a separately named new baseline. No automatic baseline update or scheduling. Use library list to obtain the digest for explicit removal: library remove workflow|baseline NAME SHA256. No automatic cleanup of unknown or damaged records. The native library lock is held during these commands, including browser execution; another library command will fail busy. Worker recovery gate remains mandatory. Tests use separate temporary state, never the normal library. No graphical library, authenticated library API, encryption at rest, sync, automatic alerts or general monitoring yet. Actual power-loss recovery and backup/restore qualification remain open.
