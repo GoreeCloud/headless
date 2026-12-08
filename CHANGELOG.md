@@ -14,3 +14,4 @@
 - Opt-in fail-closed Chromium transient systemd worker with actual namespace and resource-limit checks, and isolation regression tests.
 - SemanticView fixed-fixture ARIA snapshots, TraceFlow ordered elapsed stages, SDK/API evidence and console detail view.
 - Isolated execution through API, SDK and console, isolated-only admission policy, cleanup uncertainty latch and verified read-only host mounts.
+- Masked host home and checkout, narrow read-only runtime binds, verified fresh private home and bounded sequential JSON workflow runner.

@@ -34,7 +34,7 @@ const {setTimeout:delay}=require('node:timers/promises');
    const deadline=Date.now()+55000;let done;
    for(;;){done=cli(['job',j.id]);if(done.finished)break;if(Date.now()>deadline)throw Error('job timeout');await delay(60)}
    assert.equal(done.state,'succeeded',JSON.stringify(done));
-   if(isolated){assert.equal(done.profile,'isolated');assert.equal(done.result.isolation.rootReadOnly,true);assert.equal(done.result.isolation.homeReadOnly,true);assert.equal(done.result.isolation.checkoutReadOnly,true);assert.equal(done.result.isolation.scratchWritable,true)}
+   if(isolated){assert.equal(done.profile,'isolated');assert.equal(done.result.isolation.rootReadOnly,true);assert.equal(done.result.isolation.homePrivateTmpfs,true);assert.equal(done.result.isolation.checkoutHidden,true);assert.equal(done.result.isolation.homeMasked,true);assert.equal(done.result.isolation.runtimeReadOnly,true);assert.equal(done.result.isolation.scratchWritable,true)}
    v=cli(['overview']);assert.equal(v.active,0);assert.equal(v.retained,1);assert.equal(v.jobs[0].id,j.id);
    const out=path.join(temp,engine+'.'+format);
    const receipt=cli(['download',j.id,out]);

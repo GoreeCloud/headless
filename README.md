@@ -119,4 +119,18 @@ npm run test:isolated-client
 npm run test:isolated-console
 ```
 
-The default mixed policy preserves existing standard fixture clients, while explicitly requested isolated jobs never downgrade. The isolated-only service requires profile=isolated and rejects omitted or standard profiles (403); unsupported engine/profile pairs are rejected (400). GET /v1/overview reports policy, blocked, and job profile. A cleanup uncertainty error blocks all further job admission (503) for that running service; investigate the owned unit before restarting. This latch is not persisted. Successful isolated receipts now also verify read-only root, home and checkout mounts, with writable scratch. ProtectSystem=strict, ProtectHome=read-only, ReadWritePaths for scratch; special mounts may differ and host data can still be read. No general website browsing, arbitrary code or multi-user security. The console locks the isolated-only profile and exposes verified controls. Tests start/stop private temporary services. No host privilege or configuration change.
+The default mixed policy preserves existing standard fixture clients, while explicitly requested isolated jobs never downgrade. The isolated-only service requires profile=isolated and rejects omitted or standard profiles (403); unsupported engine/profile pairs are rejected (400). GET /v1/overview reports policy, blocked, and job profile. A cleanup uncertainty error blocks all further job admission (503) for that running service; investigate the owned unit before restarting. This latch is not persisted. Successful isolated receipts now also verify read-only root read-only, an empty private /home tmpfs, hidden original home and checkout, selected read-only runtime inputs, and writable scratch. ProtectSystem=strict, ProtectHome=tmpfs, narrow BindReadOnlyPaths and ReadWritePaths for scratch. Other host locations and special mounts remain unqualified. No general website browsing, arbitrary code or multi-user security. The console locks the isolated-only profile and exposes verified controls. Tests start/stop private temporary services. No host privilege or configuration change.
+
+
+## Bounded workflow runner
+
+```sh
+./bin/gc-headless workflow validate examples/workflows/isolated-check.json
+./bin/gc-headless workflow run examples/workflows/isolated-check.json
+./bin/gc-headless workflow run examples/workflows/engine-matrix.json
+npm run test:workflow
+```
+
+Version 1 JSON plans: explicit mixed or isolated-only policy, one to four unique named steps, explicit engine and profile, 250ms–45s per step and at most 90s summed deadlines. Input is a regular non-symlink file up to 16 KiB. Entire plan validated before execution; sequential JSON-only fixed fixtures, no arbitrary URL/script, filesystem output, loops, retry or workflow API. Ordered receipts, stop on first failure with nonzero exit and partial structured evidence. Cleanup can add bounded time beyond execution deadline. Workflow Studio graphical editor and persistence remain planned.
+
+The isolated profile now masks the original home and checkout, binds only the resolved Node executable, two worker scripts, Playwright Core package and pinned Chromium headless-shell revision 1255 read-only, and uses a fresh scratch home. The worker checks /home is an empty tmpfs and the host home and checkout are absent. The replacement tmpfs need not itself be read-only because it is not the host home. Requires qualified Linux /home checkout, /tmp scratch, existing pinned browser and default cache. Runtime input directories are trusted. Other filesystem locations, special mounts, disk usage, crash recovery and same-UID security remain unqualified. No arbitrary browsing or production use. On uncertain unit cleanup preserve scratch for investigation rather than remove in-use state.

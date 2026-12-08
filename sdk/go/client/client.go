@@ -43,8 +43,10 @@ type Isolation struct {
 	CPUQuotaPercent  int    `json:"cpuQuotaPercent"`
 	NoNewPrivileges  bool   `json:"noNewPrivileges"`
 	RootReadOnly     bool   `json:"rootReadOnly"`
-	HomeReadOnly     bool   `json:"homeReadOnly"`
-	CheckoutReadOnly bool   `json:"checkoutReadOnly"`
+	HomePrivateTmpfs bool   `json:"homePrivateTmpfs"`
+	HomeMasked       bool   `json:"homeMasked"`
+	CheckoutHidden   bool   `json:"checkoutHidden"`
+	RuntimeReadOnly  bool   `json:"runtimeReadOnly"`
 	ScratchWritable  bool   `json:"scratchWritable"`
 }
 type Result struct {

@@ -147,6 +147,9 @@ func worker(parent context.Context, o options) (r result, err error) {
 		return r, err
 	}
 	defer func() {
+		if errors.Is(err, errIsolationCleanup) {
+			return
+		}
 		if e := os.RemoveAll(scratch); e != nil {
 			err = errors.Join(err, fmt.Errorf("scratch cleanup: %w", e))
 		}
@@ -264,6 +267,9 @@ func saveArtifact(path, format, encoded string) (int, string, error) {
 	return n, hex.EncodeToString(digest[:]), nil
 }
 func run(ctx context.Context, args []string, out io.Writer) error {
+	if len(args) > 0 && args[0] == "workflow" {
+		return workflowRun(ctx, args[1:], out)
+	}
 	if len(args) > 0 && args[0] == "console" {
 		return consoleRun(ctx, args[1:], out)
 	}

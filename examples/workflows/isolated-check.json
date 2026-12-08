@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "policy": "isolated-only",
+  "steps": [
+    {
+      "id": "chromium-check",
+      "engine": "chromium",
+      "profile": "isolated",
+      "timeoutMs": 15000
+    },
+    {
+      "id": "repeat-check",
+      "engine": "chromium",
+      "profile": "isolated",
+      "timeoutMs": 15000
+    }
+  ]
+}

@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "policy": "mixed",
+  "steps": [
+    {
+      "id": "chromium-check",
+      "engine": "chromium",
+      "profile": "standard",
+      "timeoutMs": 20000
+    },
+    {
+      "id": "firefox-check",
+      "engine": "firefox",
+      "profile": "standard",
+      "timeoutMs": 20000
+    },
+    {
+      "id": "webkit-check",
+      "engine": "webkit",
+      "profile": "standard",
+      "timeoutMs": 20000
+    }
+  ]
+}
