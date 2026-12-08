@@ -27,7 +27,7 @@ try{
   const file=path.join(dir,'fixture.'+format);
   if(format!=='json')args.push('--output',file);
   const r=cli(args);
-  assert.deepEqual(r.isolation,{profile:'systemd-user-private-network',network:'loopback-only',memoryBytes:805306368,taskLimit:128,cpuQuotaPercent:100,noNewPrivileges:true});
+  assert.deepEqual(r.isolation,{profile:'systemd-user-private-network',network:'loopback-only',memoryBytes:805306368,taskLimit:128,cpuQuotaPercent:100,noNewPrivileges:true,rootReadOnly:true,homeReadOnly:true,checkoutReadOnly:true,scratchWritable:true});
   assert.match(r.semantic.before,/status: ready$/);assert.match(r.semantic.after,/status: verified$/);assert.equal(r.trace.length,7);
   assert.equal(r.trace.at(-1).stage,'browser_closed');
   if(format!=='json'){const b=fs.readFileSync(file);assert.equal(createHash('sha256').update(b).digest('hex'),r.sha256)}

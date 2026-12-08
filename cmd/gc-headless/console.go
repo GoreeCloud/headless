@@ -68,7 +68,7 @@ func consoleHandler(c consoleAPI, host, token string, assets map[string][]byte) 
 		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
 		dec.DisallowUnknownFields()
 		var q local.Request
-		if dec.Decode(&q) != nil || dec.Decode(new(any)) != io.EOF || !supports(q.Engine, q.Format) || q.TimeoutMs < 250 || q.TimeoutMs > 45000 {
+		if dec.Decode(&q) != nil || dec.Decode(new(any)) != io.EOF || !validProfile(normalizeProfile(q.Profile), q.Engine) || !supports(q.Engine, q.Format) || q.TimeoutMs < 250 || q.TimeoutMs > 45000 {
 			reject(w, 400, "invalid_fixture")
 			return
 		}

@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"mime"
@@ -24,12 +25,29 @@ import (
 const jobLimit = 8
 const jobTTL = 10 * time.Minute
 
+const standardProfile = "standard"
+const isolatedProfile = "isolated"
+const mixedPolicy = "mixed"
+const isolatedOnlyPolicy = "isolated-only"
+
+func normalizeProfile(p string) string {
+	if p == "" {
+		return standardProfile
+	}
+	return p
+}
+func validProfile(p, engine string) bool {
+	return p == standardProfile || (p == isolatedProfile && engine == "chromium")
+}
+
 type jobRequest struct {
+	Profile   string `json:"profile,omitempty"`
 	Engine    string `json:"engine"`
 	Format    string `json:"format"`
 	TimeoutMs int64  `json:"timeoutMs"`
 }
 type jobView struct {
+	Profile  string     `json:"profile"`
 	ID       string     `json:"id"`
 	State    string     `json:"state"`
 	Engine   string     `json:"engine"`
@@ -45,6 +63,8 @@ type job struct {
 	artifact []byte
 }
 type fixtureService struct {
+	policy  string
+	blocked bool
 	mu      sync.Mutex
 	jobs    map[string]*job
 	active  bool
@@ -56,7 +76,7 @@ type fixtureService struct {
 }
 
 func newService(ctx context.Context, token string, runner func(context.Context, options) (result, error)) *fixtureService {
-	return &fixtureService{jobs: make(map[string]*job), ctx: ctx, token: token, runner: runner}
+	return &fixtureService{policy: mixedPolicy, jobs: make(map[string]*job), ctx: ctx, token: token, runner: runner}
 }
 func randomHex(n int) (string, error) {
 	b := make([]byte, n)
@@ -76,7 +96,7 @@ func reject(w http.ResponseWriter, status int, code string) {
 func (s *fixtureService) handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/health", func(w http.ResponseWriter, r *http.Request) {
-		reply(w, 200, map[string]string{"status": "ready", "scope": "fixed-fixture-only", "auth": "local-owner-token"})
+		reply(w, 200, map[string]string{"status": "ready", "scope": "fixed-fixture-only", "auth": "local-owner-token", "policy": s.policy})
 	})
 	mux.HandleFunc("GET /v1/engines", func(w http.ResponseWriter, r *http.Request) { reply(w, 200, capabilities) })
 	mux.HandleFunc("GET /v1/overview", s.overview)
@@ -121,7 +141,8 @@ func (s *fixtureService) create(w http.ResponseWriter, r *http.Request) {
 		reject(w, 400, "invalid_request")
 		return
 	}
-	if !supports(q.Engine, q.Format) || q.TimeoutMs < 250 || q.TimeoutMs > 45000 {
+	q.Profile = normalizeProfile(q.Profile)
+	if !validProfile(q.Profile, q.Engine) || !supports(q.Engine, q.Format) || q.TimeoutMs < 250 || q.TimeoutMs > 45000 {
 		reject(w, 400, "unsupported_engine_format_or_deadline")
 		return
 	}
@@ -132,6 +153,16 @@ func (s *fixtureService) create(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.Lock()
 	s.purge(time.Now())
+	if s.policy == isolatedOnlyPolicy && q.Profile != isolatedProfile {
+		s.mu.Unlock()
+		reject(w, 403, "isolated_profile_required")
+		return
+	}
+	if s.blocked {
+		s.mu.Unlock()
+		reject(w, 503, "worker_cleanup_unconfirmed")
+		return
+	}
 	if s.closing || s.ctx.Err() != nil {
 		s.mu.Unlock()
 		reject(w, 503, "shutting_down")
@@ -144,7 +175,7 @@ func (s *fixtureService) create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx, cancel := context.WithCancel(s.ctx)
-	view := jobView{ID: id, State: "running", Engine: q.Engine, Format: q.Format, Created: time.Now().UTC()}
+	view := jobView{Profile: q.Profile, ID: id, State: "running", Engine: q.Engine, Format: q.Format, Created: time.Now().UTC()}
 	j := &job{view: view, cancel: cancel}
 	s.jobs[id] = j
 	s.active = true
@@ -156,7 +187,10 @@ func (s *fixtureService) create(w http.ResponseWriter, r *http.Request) {
 }
 func (s *fixtureService) execute(ctx context.Context, j *job, q jobRequest) {
 	defer s.wg.Done()
-	r, err := s.runner(ctx, options{mode: "fixture", engine: q.Engine, format: q.Format, timeout: time.Duration(q.TimeoutMs) * time.Millisecond})
+	r, err := s.runner(ctx, options{isolated: q.Profile == isolatedProfile, mode: "fixture", engine: q.Engine, format: q.Format, timeout: time.Duration(q.TimeoutMs) * time.Millisecond})
+	if err == nil && q.Profile == isolatedProfile && !validIsolation(r.Isolation) {
+		err = errors.New("invalid isolation receipt")
+	}
 	var artifact []byte
 	if err == nil && q.Format != "json" {
 		artifact, err = decodeArtifact(q.Format, r.Artifact)
@@ -175,6 +209,10 @@ func (s *fixtureService) execute(ctx context.Context, j *job, q jobRequest) {
 	now := time.Now().UTC()
 	j.view.Finished = &now
 	switch {
+	case errors.Is(err, errIsolationCleanup):
+		s.blocked = true
+		j.view.State = "failed"
+		j.view.Error = "worker_cleanup_unconfirmed"
 	case ctx.Err() != nil:
 		j.view.State = "cancelled"
 		j.view.Error = "cancelled"
@@ -256,7 +294,16 @@ func (s *fixtureService) close() {
 	s.mu.Unlock()
 	s.wg.Wait()
 }
-func serve(ctx context.Context, out io.Writer) error {
+func serve(ctx context.Context, args []string, out io.Writer) error {
+	f := flag.NewFlagSet("serve", flag.ContinueOnError)
+	f.SetOutput(io.Discard)
+	policy := f.String("policy", mixedPolicy, "")
+	if e := f.Parse(args); e != nil {
+		return e
+	}
+	if f.NArg() != 0 || (*policy != mixedPolicy && *policy != isolatedOnlyPolicy) {
+		return errors.New("usage: gc-headless serve [--policy mixed|isolated-only]")
+	}
 	// Fresh owner-private directory. No TCP listener and no pre-existing path removal.
 	dir, err := os.MkdirTemp("", "gc-headless-service-")
 	if err != nil {
@@ -281,9 +328,10 @@ func serve(ctx context.Context, out io.Writer) error {
 		return err
 	}
 	s := newService(ctx, token, worker)
+	s.policy = *policy
 	defer s.close()
 	srv := &http.Server{Handler: s.handler(), ReadHeaderTimeout: 3 * time.Second, ReadTimeout: 5 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 10 * time.Second, MaxHeaderBytes: 8192}
-	if err = json.NewEncoder(out).Encode(map[string]string{"socket": sock, "tokenFile": tokenPath, "scope": "fixed-fixture-only"}); err != nil {
+	if err = json.NewEncoder(out).Encode(map[string]string{"socket": sock, "tokenFile": tokenPath, "scope": "fixed-fixture-only", "policy": *policy}); err != nil {
 		return err
 	}
 	stopped := make(chan struct{})
@@ -317,7 +365,8 @@ func (s *fixtureService) overview(w http.ResponseWriter, r *http.Request) {
 	if s.active {
 		active = 1
 	}
-	accepting := !s.closing && s.ctx.Err() == nil && !s.active && len(rows) < jobLimit
+	blocked := s.blocked
+	accepting := !blocked && !s.closing && s.ctx.Err() == nil && !s.active && len(rows) < jobLimit
 	s.mu.Unlock()
 	sort.Slice(rows, func(i, j int) bool {
 		if rows[i].Created.Equal(rows[j].Created) {
@@ -325,5 +374,5 @@ func (s *fixtureService) overview(w http.ResponseWriter, r *http.Request) {
 		}
 		return rows[i].Created.After(rows[j].Created)
 	})
-	reply(w, 200, map[string]any{"scope": "fixed-fixture-only", "active": active, "retained": len(rows), "limit": jobLimit, "accepting": accepting, "jobs": rows})
+	reply(w, 200, map[string]any{"scope": "fixed-fixture-only", "policy": s.policy, "blocked": blocked, "active": active, "retained": len(rows), "limit": jobLimit, "accepting": accepting, "jobs": rows})
 }

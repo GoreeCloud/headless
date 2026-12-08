@@ -22,6 +22,7 @@ import (
 const maxResponse = 4 << 20
 
 type Request struct {
+	Profile   string `json:"profile,omitempty"`
 	Engine    string `json:"engine"`
 	Format    string `json:"format"`
 	TimeoutMs int64  `json:"timeoutMs"`
@@ -34,7 +35,20 @@ type TraceEvent struct {
 	Stage     string `json:"stage"`
 	ElapsedMs int64  `json:"elapsedMs"`
 }
+type Isolation struct {
+	Profile          string `json:"profile"`
+	Network          string `json:"network"`
+	MemoryBytes      int64  `json:"memoryBytes"`
+	TaskLimit        int    `json:"taskLimit"`
+	CPUQuotaPercent  int    `json:"cpuQuotaPercent"`
+	NoNewPrivileges  bool   `json:"noNewPrivileges"`
+	RootReadOnly     bool   `json:"rootReadOnly"`
+	HomeReadOnly     bool   `json:"homeReadOnly"`
+	CheckoutReadOnly bool   `json:"checkoutReadOnly"`
+	ScratchWritable  bool   `json:"scratchWritable"`
+}
 type Result struct {
+	Isolation      *Isolation   `json:"isolation,omitempty"`
 	Semantic       *Semantic    `json:"semantic,omitempty"`
 	Trace          []TraceEvent `json:"trace,omitempty"`
 	Engine         string       `json:"engine"`
@@ -46,6 +60,7 @@ type Result struct {
 	SHA256         string       `json:"sha256"`
 }
 type Job struct {
+	Profile  string     `json:"profile"`
 	ID       string     `json:"id"`
 	State    string     `json:"state"`
 	Engine   string     `json:"engine"`
@@ -61,6 +76,8 @@ type Engine struct {
 	Formats []string `json:"formats"`
 }
 type Overview struct {
+	Policy    string `json:"policy"`
+	Blocked   bool   `json:"blocked"`
 	Scope     string `json:"scope"`
 	Active    int    `json:"active"`
 	Retained  int    `json:"retained"`

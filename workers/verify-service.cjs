@@ -11,7 +11,8 @@ const {createHash}=require('node:crypto');
 const {setTimeout:delay}=require('node:timers/promises');
 (async()=>{
  const env={...process.env};delete env.DISPLAY;delete env.WAYLAND_DISPLAY;
- const child=spawn(path.resolve('bin/gc-headless'),['serve'],{env,stdio:['ignore','pipe','pipe']});
+ const isolated=process.argv.includes('--isolated');
+ const child=spawn(path.resolve('bin/gc-headless'),isolated?['serve','--policy','isolated-only']:['serve'],{env,stdio:['ignore','pipe','pipe']});
  const exited=once(child,'exit');let info, stderr='';
  child.stderr.on('data',d=>{if(stderr.length<4096)stderr+=d});
  try{
@@ -41,12 +42,14 @@ const {setTimeout:delay}=require('node:timers/promises');
   assert.equal((await req('GET','/v1/health')).status,200);
   assert.equal((await req('GET','/v1/engines')).status,200);
   assert.equal((await req('POST','/v1/jobs',{engine:'chromium',format:'json',timeoutMs:1000,url:'https://example.com'})).status,400);
-  for(const [engine,format] of [['chromium','pdf'],['firefox','png'],['webkit','png']]){
-   let r=await req('POST','/v1/jobs',{engine,format,timeoutMs:45000});
+  if(isolated){assert.equal((await req('POST','/v1/jobs',{engine:'chromium',format:'json',timeoutMs:1000})).status,403);assert.equal((await req('POST','/v1/jobs',{engine:'firefox',format:'json',timeoutMs:1000,profile:'isolated'})).status,400)}
+  for(const [engine,format] of (isolated?[['chromium','pdf']]:[['chromium','pdf'],['firefox','png'],['webkit','png']])){
+   let r=await req('POST','/v1/jobs',{engine,format,timeoutMs:45000,...(isolated?{profile:'isolated'}:{})});
    assert.equal(r.status,202);const id=json(r).id;const deadline=Date.now()+55000;
    let job;
    for(;;){r=await req('GET','/v1/jobs/'+id);assert.equal(r.status,200);job=json(r);if(job.finished)break;if(Date.now()>deadline)throw Error('job timeout');await delay(50)}
    assert.equal(job.state,'succeeded',JSON.stringify(job));
+   if(isolated){assert.equal(job.profile,'isolated');assert.equal(job.result.isolation.rootReadOnly,true)}
    assert.equal(job.result.state,'verified');assert.equal(job.result.artifact,undefined);
    r=await req('GET','/v1/jobs/'+id+'/artifact');assert.equal(r.status,200);
    assert.equal(createHash('sha256').update(r.body).digest('hex'),job.result.sha256);
@@ -55,12 +58,12 @@ const {setTimeout:delay}=require('node:timers/promises');
    assert.equal((await req('DELETE','/v1/jobs/'+id)).status,204);
    assert.equal((await req('GET','/v1/jobs/'+id)).status,404);
   }
-  let r=await req('POST','/v1/jobs',{engine:'firefox',format:'json',timeoutMs:45000});
+  let r=await req('POST','/v1/jobs',{engine:isolated?'chromium':'firefox',format:'json',timeoutMs:45000,...(isolated?{profile:'isolated'}:{})});
   assert.equal(r.status,202);const id=json(r).id;
   assert.equal((await req('DELETE','/v1/jobs/'+id)).status,202);
   const deadline=Date.now()+10000;
   for(;;){r=await req('GET','/v1/jobs/'+id);const j=json(r);if(j.finished){assert.equal(j.state,'cancelled');break}if(Date.now()>deadline)throw Error('cancel timeout');await delay(50)}
-  console.log('PASS: owner-private socket/token, auth, origin rejection, strict inputs, three real browser jobs, artifact digests, deletion, cancellation');
+  console.log('PASS: owner-private socket/token, auth, origin rejection, strict inputs, '+(isolated?'isolated Chromium job and downgrade rejection':'three real browser jobs')+', artifact digests, deletion, cancellation');
  }finally{
   child.kill('SIGTERM');
   const [code,signal]=await exited;
