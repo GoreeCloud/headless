@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
 	"sync"
 	"time"
 )
@@ -78,6 +79,7 @@ func (s *fixtureService) handler() http.Handler {
 		reply(w, 200, map[string]string{"status": "ready", "scope": "fixed-fixture-only", "auth": "local-owner-token"})
 	})
 	mux.HandleFunc("GET /v1/engines", func(w http.ResponseWriter, r *http.Request) { reply(w, 200, capabilities) })
+	mux.HandleFunc("GET /v1/overview", s.overview)
 	mux.HandleFunc("POST /v1/jobs", s.create)
 	mux.HandleFunc("GET /v1/jobs/{id}", s.get)
 	mux.HandleFunc("DELETE /v1/jobs/{id}", s.cancelOrRemove)
@@ -302,4 +304,26 @@ func serve(ctx context.Context, out io.Writer) error {
 		return nil
 	}
 	return fmt.Errorf("local service: %w", err)
+}
+
+func (s *fixtureService) overview(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	s.purge(time.Now())
+	rows := make([]jobView, 0, len(s.jobs))
+	for _, j := range s.jobs {
+		rows = append(rows, j.view)
+	}
+	active := 0
+	if s.active {
+		active = 1
+	}
+	accepting := !s.closing && s.ctx.Err() == nil && !s.active && len(rows) < jobLimit
+	s.mu.Unlock()
+	sort.Slice(rows, func(i, j int) bool {
+		if rows[i].Created.Equal(rows[j].Created) {
+			return rows[i].ID < rows[j].ID
+		}
+		return rows[i].Created.After(rows[j].Created)
+	})
+	reply(w, 200, map[string]any{"scope": "fixed-fixture-only", "active": active, "retained": len(rows), "limit": jobLimit, "accepting": accepting, "jobs": rows})
 }

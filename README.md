@@ -57,3 +57,20 @@ The service prints a JSON startup receipt with **paths only**: a Unix socket and
 | GET | /v1/jobs/{id}/artifact | PNG/PDF attachment if completed |
 
 Submit JSON such as `{"engine":"firefox","format":"png","timeoutMs":15000}`. Only fixed fixtures; no URL, path, script or arbitrary input. Unknown fields, invalid formats and deadlines are rejected. One running/cancelling job and eight retained records maximum; additional requests return 429, not an unbounded queue. Terminal records expire after ten minutes, purged on job API activity, or can be explicitly removed. Artifacts and metadata are memory-only and disappear on service shutdown; no persistent profiles or restart recovery. No automatic retry/idempotency, Identity integration, remote TCP, TLS, multi-user access, web dashboard or hard isolation claim. Browser and service qualification are explicit local test suites; hosted CI runs source tests.
+
+
+## Native local client
+
+The Go SDK at sdk/go/client and CLI use the same owner-private Unix socket. Select the absolute runtime directory printed by serve (parent of api.sock and token). The client reads the token itself, checks runtime ownership/modes and rejects a symlink token. No token is supplied in arguments, no HTTP proxy, TCP or redirects. Same-UID processes and trusted parent paths remain within the trust boundary.
+
+```sh
+./bin/gc-headless client --runtime "$RUNTIME" health
+./bin/gc-headless client --runtime "$RUNTIME" overview
+./bin/gc-headless client --runtime "$RUNTIME" submit --engine firefox --format png
+./bin/gc-headless client --runtime "$RUNTIME" job "$JOB_ID"
+./bin/gc-headless client --runtime "$RUNTIME" download "$JOB_ID" fixture.png
+./bin/gc-headless client --runtime "$RUNTIME" delete "$JOB_ID"
+npm run test:client
+```
+
+GET /v1/overview returns an authenticated snapshot of active capacity, retention count, admission state and jobs newest first. Download independently validates SHA-256 and byte count against job metadata, checks artifact signature and writes only new owner-private files. Delete requests cancellation or removes a completed record. This is a console data contract, not a graphical dashboard or remote service.
