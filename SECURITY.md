@@ -29,3 +29,6 @@ Bounded local PNG comparator; authenticated retained-job comparison accepts only
 
 ## Persistent library
 Explicit owner-local CLI saves, immutable names, 16 records per kind, private 0700 directory / 0600 regular non-symlink files with single link, nonblocking exclusive lock, validated payload digest and bounded records. Complete-file publication, directory sync and readback; unknown entries or corrupt inventory block saves/listing. Digest is not authentication against same-UID writers. Baseline capture only through fixed-fixture worker with recovery gate; manual ChangeSense check preserves baseline and requires matching browser/adapter provenance. Digest-bound explicit removal only. No encryption at rest, remote APIs, automatic replay or synchronization.
+
+## Authenticated persistent library
+Existing owner-local bearer and console Host/Origin gates protect library metadata and action-specific JSON; bounded strict parsing, no arbitrary paths or uploads. Baseline saves/checks use successful retained PNGs with verified digest and fixture evidence. Saved workflow execution reuses existing admission and isolation policy; no auto-replay or downgrade. Removal requires exact record digest. Same-UID trust, plaintext local storage and private directory limits remain unchanged. No automatic scheduling or remote endpoint.

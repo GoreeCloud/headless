@@ -87,3 +87,10 @@ func (f *fakeConsole) SubmitWorkflow(_ context.Context, p local.WorkflowPlan) (l
 func (f *fakeConsole) CompareVisual(_ context.Context, q local.VisualRequest) (local.VisualResult, error) {
 	return local.VisualResult{}, nil
 }
+
+func (f *fakeConsole) Library(_ context.Context) ([]local.LibraryInfo, error) {
+	return []local.LibraryInfo{}, nil
+}
+func (f *fakeConsole) LibraryAction(_ context.Context, q local.LibraryRequest) (local.LibraryResult, error) {
+	return local.LibraryResult{}, nil
+}

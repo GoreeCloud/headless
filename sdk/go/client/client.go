@@ -322,3 +322,41 @@ func (c *Client) CompareVisual(ctx context.Context, q VisualRequest) (VisualResu
 	}
 	return v, nil
 }
+
+// Library operations are owner-local and do not accept arbitrary file paths.
+type LibraryInfo struct {
+	Kind           string    `json:"kind"`
+	Name           string    `json:"name"`
+	Created        time.Time `json:"created"`
+	SHA256         string    `json:"sha256"`
+	Engine         string    `json:"engine,omitempty"`
+	Profile        string    `json:"profile,omitempty"`
+	BrowserVersion string    `json:"browserVersion,omitempty"`
+	PNGSHA256      string    `json:"pngSha256,omitempty"`
+	Policy         string    `json:"policy,omitempty"`
+	Steps          int       `json:"steps,omitempty"`
+}
+type LibraryRequest struct {
+	Action        string        `json:"action"`
+	Kind          string        `json:"kind,omitempty"`
+	Name          string        `json:"name"`
+	SHA256        string        `json:"sha256,omitempty"`
+	Plan          *WorkflowPlan `json:"plan,omitempty"`
+	JobID         string        `json:"jobId,omitempty"`
+	MaxChangedBps int           `json:"maxChangedBps,omitempty"`
+}
+type LibraryResult struct {
+	Record          *LibraryInfo   `json:"record,omitempty"`
+	Plan            *WorkflowPlan  `json:"plan,omitempty"`
+	Job             *Job           `json:"job,omitempty"`
+	Status          string         `json:"status,omitempty"`
+	Visual          *VisualReceipt `json:"visual,omitempty"`
+	SemanticChanged bool           `json:"semanticChanged,omitempty"`
+}
+
+func (c *Client) Library(ctx context.Context) ([]LibraryInfo, error) {
+	return getJSON[[]LibraryInfo](ctx, c, "GET", "/v1/library", nil, 200)
+}
+func (c *Client) LibraryAction(ctx context.Context, q LibraryRequest) (LibraryResult, error) {
+	return getJSON[LibraryResult](ctx, c, "POST", "/v1/library", q, 200)
+}

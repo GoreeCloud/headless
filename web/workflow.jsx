@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 import React,{useState} from 'react';
 const step=(engine='chromium',profile='isolated')=>({engine,profile,timeoutMs:15000});
-export default function WorkflowStudio({overview,engines,busy,submit}){
+export default function WorkflowStudio({overview,engines,busy,submit,save}){
  const locked=overview?.policy==='isolated-only';
  const [selected,setSelected]=useState('isolated-only');
+ const [name,setName]=useState('');
  const policy=locked?'isolated-only':selected;
  const [steps,setSteps]=useState(()=>[step(),step()]);
  const rows=steps.map(s=>policy==='isolated-only'?{...s,profile:'isolated',engine:'chromium'}:s);
@@ -23,5 +24,5 @@ export default function WorkflowStudio({overview,engines,busy,submit}){
  <div className="workflow-tools"><button type="button" disabled={i===0} onClick={()=>{const n=[...rows];[n[i-1],n[i]]=[n[i],n[i-1]];setSteps(n)}} aria-label={'Move step '+(i+1)+' up'}>Move up</button><button type="button" disabled={i===rows.length-1} onClick={()=>{const n=[...rows];[n[i],n[i+1]]=[n[i+1],n[i]];setSteps(n)}} aria-label={'Move step '+(i+1)+' down'}>Move down</button><button type="button" disabled={rows.length===1} onClick={()=>setSteps(rows.filter((_,k)=>k!==i))} aria-label={'Remove step '+(i+1)}>Remove step</button></div></fieldset>)}</div>
  <div className="workflow-tools"><button type="button" disabled={rows.length>=4||busy} onClick={()=>setSteps([...rows,step()])}>Add step</button><span className="profile-note">{rows.length}/4 steps · {(total/1000).toFixed(2)}/90 s declared deadlines</span></div>
  {!valid&&<p role="alert">Each deadline must be 250–45,000 ms; total must not exceed 90 seconds.</p>}
- <button className="primary" disabled={!valid||busy||!overview?.accepting}>Run workflow</button></form></section>
+ <button className="primary" disabled={!valid||busy||!overview?.accepting}>Run workflow</button><label>Save workflow name<input aria-label="Save workflow name" maxLength={40} value={name} onChange={e=>setName(e.target.value)}/></label><button type="button" disabled={!valid||busy||!/^[a-z][a-z0-9-]{0,39}$/.test(name)} onClick={()=>save(name,{version:1,policy,steps:rows.map((s,i)=>({id:"step-"+(i+1),...s}))})}>Save workflow definition</button></form></section>
 }
