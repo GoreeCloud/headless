@@ -12,3 +12,6 @@ The local client checks current-UID ownership, directory/socket/token permission
 
 ## Explicit local console
 Separate opt-in IPv4 loopback bridge on a random port, exact Host, Origin validation on mutations and foreign-origin rejection, random 256-bit console bearer held in tab memory, no CORS or cookies, no-store, CSP and fixed assets. The Unix API token is never exposed to the browser. Fixed job routes only; digest-checked artifact attachment. Pairing is owner-local; same-UID processes and trusted checkout assets are trusted. Do not proxy or expose the preview. Disconnect is tab-local; stop the bridge to invalidate its pairing token. Browser download location/overwrite behavior is browser-managed, unlike CLI exclusive writes.
+
+## Isolated Chromium preview
+Explicit CLI-only systemd user transient service, unique random unit, private network namespace, verified loopback-only interfaces, 768 MiB memory, 128 tasks, CPU quota 100%, NoNewPrivs, bounded runtime and cgroup stop. Worker verifies actual kernel settings before running, no unisolated fallback. Environment cleared for Node, minimal allowlist. Systemd user manager and trusted checkout/host remain trusted. This does not isolate filesystem paths, protect against same-UID processes, implement tenant isolation or authorize arbitrary browsing. API and console do not use this opt-in runner yet.

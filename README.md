@@ -90,3 +90,18 @@ go build -o bin/gc-headless ./cmd/gc-headless
 Open the printed loopback URL on the same host. Privately read the separate pairing file printed by console and enter its contents in the form (do not send, log or put the code in URLs). The pairing code is separate from the underlying Unix-socket service credential and held only in tab memory. Disconnect clears the tab session; stopping the console invalidates its pairing code. The console uses React, pinned GC UI tokens, live overview, engine-specific job forms, cancellation/removal and digest-verified artifact retrieval through the Go SDK. Only synthetic fixtures are accepted. It is explicitly opt-in, binds a random IPv4 loopback port, rejects foreign Host and Origin and unauthenticated API requests, and serves fixed built assets. No reverse proxy or remote access. Stop console and service with Ctrl+C. No permanent listener or deployment.
 
 Build and test locally using `npm run test:console` after building the CLI and console; this launches its own temporary service, bridge, and sandbox-required Chromium UI test, submits real jobs across all three engines and stops its processes. Visual fidelity and full accessibility acceptance, remote auth, production isolation and general browsing remain outstanding.
+
+
+## Isolated Chromium and execution evidence
+
+On a qualified Linux systemd user session with cgroup v2, explicitly opt in:
+
+```sh
+./bin/gc-headless fixture --isolated
+./bin/gc-headless fixture --isolated --format png --output isolated.png
+npm run test:isolation
+```
+
+The unique transient systemd user unit enforces PrivateNetwork, MemoryMax=768M, TasksMax=128, CPUQuota=100%, NoNewPrivileges, KillMode=control-group and a 45-second maximum unit runtime. The worker checks actual network namespace separation, loopback-only interfaces, cgroup memory/PID/CPU settings and NoNewPrivs before running the fixed fixture with Chromium sandbox required. No fallback, host configuration changes or privilege elevation. On failure the CLI requests stop of only its own unique unit; a cleanup failure is reported. The explicit test verifies no matching transient units remain after successful runs and deadline cancellation. Do not run that test concurrently with other isolated Headless jobs. The normal API, matrix and console still use the original fixed-fixture worker, not the isolated profile. Other engines and general content are not qualified; filesystem access, disk quotas, crash recovery and hostile tenant containment remain incomplete.
+
+Every successful fixture now has SemanticView before/after Playwright ARIA snapshots of the fixed main landmark, plus TraceFlow seven-stage monotonic elapsed timings. The Go runner verifies the exact expected semantic state and event sequence. API, SDK and graphical console expose this evidence; expand Execution evidence on a completed job. This is not a full DOM export, network trace or persistent recording.

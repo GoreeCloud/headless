@@ -11,3 +11,5 @@
 - Local service integration tests and retention/admission/source tests.
 - Native Go local API SDK, CLI client, authenticated overview inventory and independently verified exclusive artifact download.
 - Opt-in local React console and scoped loopback bridge, canonical GC UI tokens, live fixture management, pairing, responsive light/dark UI and real browser integration suite.
+- Opt-in fail-closed Chromium transient systemd worker with actual namespace and resource-limit checks, and isolation regression tests.
+- SemanticView fixed-fixture ARIA snapshots, TraceFlow ordered elapsed stages, SDK/API evidence and console detail view.

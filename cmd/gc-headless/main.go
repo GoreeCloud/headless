@@ -24,20 +24,23 @@ const maxOutput = 4 << 20
 const maxTimeout = 45 * time.Second
 
 type result struct {
-	Engine          string `json:"engine"`
-	BrowserVersion  string `json:"browserVersion,omitempty"`
-	Playwright      string `json:"playwright"`
-	Title           string `json:"title,omitempty"`
-	Before          string `json:"before,omitempty"`
-	State           string `json:"state,omitempty"`
-	Format          string `json:"format,omitempty"`
-	Scope           string `json:"scope,omitempty"`
-	SandboxRequired bool   `json:"sandboxRequired,omitempty"`
-	DurationMs      int64  `json:"durationMs,omitempty"`
-	Artifact        string `json:"artifact,omitempty"`
-	Output          string `json:"output,omitempty"`
-	Bytes           int    `json:"bytes,omitempty"`
-	SHA256          string `json:"sha256,omitempty"`
+	Semantic        *semanticReceipt  `json:"semantic,omitempty"`
+	Trace           []traceEvent      `json:"trace,omitempty"`
+	Isolation       *isolationReceipt `json:"isolation,omitempty"`
+	Engine          string            `json:"engine"`
+	BrowserVersion  string            `json:"browserVersion,omitempty"`
+	Playwright      string            `json:"playwright"`
+	Title           string            `json:"title,omitempty"`
+	Before          string            `json:"before,omitempty"`
+	State           string            `json:"state,omitempty"`
+	Format          string            `json:"format,omitempty"`
+	Scope           string            `json:"scope,omitempty"`
+	SandboxRequired bool              `json:"sandboxRequired,omitempty"`
+	DurationMs      int64             `json:"durationMs,omitempty"`
+	Artifact        string            `json:"artifact,omitempty"`
+	Output          string            `json:"output,omitempty"`
+	Bytes           int               `json:"bytes,omitempty"`
+	SHA256          string            `json:"sha256,omitempty"`
 }
 type capability struct {
 	Engine  string   `json:"engine"`
@@ -78,6 +81,7 @@ func (l *limited) Write(p []byte) (int, error) {
 }
 
 type options struct {
+	isolated                     bool
 	mode, engine, format, output string
 	timeout                      time.Duration
 }
@@ -97,7 +101,7 @@ func parse(args []string) (options, error) {
 		return o, nil
 	}
 	if len(args) == 0 || args[0] != "fixture" {
-		return o, errors.New("usage: gc-headless client | serve | doctor | engines list | matrix | fixture [--engine chromium|firefox|webkit --format json|png|pdf --output FILE --timeout DURATION]")
+		return o, errors.New("usage: gc-headless client | serve | doctor | engines list | matrix | fixture [--engine chromium|firefox|webkit --format json|png|pdf --output FILE --timeout DURATION --isolated]")
 	}
 	o.mode = "fixture"
 	f := flag.NewFlagSet("fixture", flag.ContinueOnError)
@@ -106,11 +110,15 @@ func parse(args []string) (options, error) {
 	f.StringVar(&o.format, "format", o.format, "")
 	f.StringVar(&o.output, "output", "", "")
 	f.DurationVar(&o.timeout, "timeout", o.timeout, "")
+	f.BoolVar(&o.isolated, "isolated", false, "")
 	if err := f.Parse(args[1:]); err != nil {
 		return o, err
 	}
 	if f.NArg() != 0 {
 		return o, errors.New("unexpected argument")
+	}
+	if o.isolated && o.engine != "chromium" {
+		return o, errors.New("isolated preview supports Chromium only")
 	}
 	if !supports(o.engine, o.format) {
 		return o, errors.New("unsupported engine/format combination")
@@ -158,6 +166,22 @@ func worker(parent context.Context, o options) (r result, err error) {
 	// This is not a hard process-tree or hostile-workload containment boundary.
 	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
 	cmd.WaitDelay = 5 * time.Second
+	var stopUnit func() error
+	if o.isolated {
+		cmd, stopUnit, err = isolatedCommand(ctx, o, scratch)
+		if err != nil {
+			return r, err
+		}
+		cmd.WaitDelay = 5 * time.Second
+		// Explicitly stop the owned transient unit after failure/cancellation.
+		defer func() {
+			if err != nil {
+				if e := stopUnit(); e != nil {
+					err = errors.Join(err, e)
+				}
+			}
+		}()
+	}
 	stdout := &limited{max: maxOutput}
 	stderr := &limited{max: 16 << 10}
 	cmd.Stdout = stdout
@@ -185,6 +209,15 @@ func worker(parent context.Context, o options) (r result, err error) {
 	}
 	if r.Before != "ready" || r.State != "verified" || r.Title != "Headless fixture" || r.BrowserVersion == "" || r.Format != o.format {
 		return r, errors.New("fixture outcome not verified")
+	}
+	if !validEvidence(r) {
+		return r, errors.New("semantic/trace evidence not verified")
+	}
+	if o.isolated && !validIsolation(r.Isolation) {
+		return r, errors.New("isolation receipt not verified")
+	}
+	if !o.isolated && r.Isolation != nil {
+		return r, errors.New("unexpected isolation receipt")
 	}
 	return r, nil
 }

@@ -26,14 +26,24 @@ type Request struct {
 	Format    string `json:"format"`
 	TimeoutMs int64  `json:"timeoutMs"`
 }
+type Semantic struct {
+	Before string `json:"before"`
+	After  string `json:"after"`
+}
+type TraceEvent struct {
+	Stage     string `json:"stage"`
+	ElapsedMs int64  `json:"elapsedMs"`
+}
 type Result struct {
-	Engine         string `json:"engine"`
-	BrowserVersion string `json:"browserVersion"`
-	State          string `json:"state"`
-	Before         string `json:"before"`
-	DurationMs     int64  `json:"durationMs"`
-	Bytes          int    `json:"bytes"`
-	SHA256         string `json:"sha256"`
+	Semantic       *Semantic    `json:"semantic,omitempty"`
+	Trace          []TraceEvent `json:"trace,omitempty"`
+	Engine         string       `json:"engine"`
+	BrowserVersion string       `json:"browserVersion"`
+	State          string       `json:"state"`
+	Before         string       `json:"before"`
+	DurationMs     int64        `json:"durationMs"`
+	Bytes          int          `json:"bytes"`
+	SHA256         string       `json:"sha256"`
 }
 type Job struct {
 	ID       string     `json:"id"`
