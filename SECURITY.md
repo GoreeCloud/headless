@@ -4,3 +4,6 @@ This developer preview accepts no arbitrary websites, scripts, credentials, or i
 
 ## Worker lifecycle
 Private per-worker scratch cleanup, bounded deadlines and graceful cancellation through Playwright are implemented for fixed fixtures. Playwright spawns detached browser process groups; a Node timeout alone does not guarantee full descendant cleanup. Chromium sandbox is explicitly required; Firefox and WebKit defaults are not independently qualified for untrusted content. No weakening of engine or host controls is supported. Network namespace integration must pass with browser sandbox enabled before broader inputs are accepted.
+
+## Local API boundary
+Owner-only Unix socket and token directory; random 256-bit bearer token, constant-time comparison, localhost Host and Origin rejection, no CORS, no TCP listener. Fixed request schema, 4 KiB body limit, bounded HTTP timeouts, one worker, eight retained jobs, memory-only artifacts, sanitized errors and attachment-only retrieval. No general website input. Same-UID processes remain within the trust boundary. Token is not a substitute for GoreeCloud Identity, multi-tenant security, or independent browser egress/resource containment. Do not expose via a reverse proxy.

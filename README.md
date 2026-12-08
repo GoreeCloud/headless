@@ -34,3 +34,26 @@ Chromium foundation → authenticated service and GC UI → Firefox/WebKit → b
 ## License
 
 Apache-2.0 for original code. Playwright Core is separately licensed Apache-2.0; browser engines retain upstream licenses and notices. No browser binaries are redistributed here.
+
+
+## Local fixture service
+
+Run from the trusted checkout:
+
+```sh
+./bin/gc-headless serve
+npm run test:service
+```
+
+The service prints a JSON startup receipt with **paths only**: a Unix socket and a 0600 token file inside a fresh 0700 directory. It listens on no TCP port. Use an authorized local HTTP client with the socket, Host localhost and Authorization Bearer read privately from the token file; do not put tokens in shell arguments, logs or URLs. Ctrl+C/SIGTERM shuts down the service and removes the temporary runtime directory. Crash cleanup remains unqualified. The runtime suite starts and stops its own service.
+
+| Method | Route | Result |
+|---|---|---|
+| GET | /v1/health | Service readiness, not engine health |
+| GET | /v1/engines | Engine capability matrix |
+| POST | /v1/jobs | 202, random job ID and Location |
+| GET | /v1/jobs/{id} | Job state and sanitized metadata |
+| DELETE | /v1/jobs/{id} | Request cancellation (202) or remove finished job (204) |
+| GET | /v1/jobs/{id}/artifact | PNG/PDF attachment if completed |
+
+Submit JSON such as `{"engine":"firefox","format":"png","timeoutMs":15000}`. Only fixed fixtures; no URL, path, script or arbitrary input. Unknown fields, invalid formats and deadlines are rejected. One running/cancelling job and eight retained records maximum; additional requests return 429, not an unbounded queue. Terminal records expire after ten minutes, purged on job API activity, or can be explicitly removed. Artifacts and metadata are memory-only and disappear on service shutdown; no persistent profiles or restart recovery. No automatic retry/idempotency, Identity integration, remote TCP, TLS, multi-user access, web dashboard or hard isolation claim. Browser and service qualification are explicit local test suites; hosted CI runs source tests.

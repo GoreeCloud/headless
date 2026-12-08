@@ -97,7 +97,7 @@ func parse(args []string) (options, error) {
 		return o, nil
 	}
 	if len(args) == 0 || args[0] != "fixture" {
-		return o, errors.New("usage: gc-headless doctor | engines list | matrix | fixture [--engine chromium|firefox|webkit --format json|png|pdf --output FILE --timeout DURATION]")
+		return o, errors.New("usage: gc-headless serve | doctor | engines list | matrix | fixture [--engine chromium|firefox|webkit --format json|png|pdf --output FILE --timeout DURATION]")
 	}
 	o.mode = "fixture"
 	f := flag.NewFlagSet("fixture", flag.ContinueOnError)
@@ -188,22 +188,29 @@ func worker(parent context.Context, o options) (r result, err error) {
 	}
 	return r, nil
 }
-func saveArtifact(path, format, encoded string) (int, string, error) {
+func decodeArtifact(format, encoded string) ([]byte, error) {
 	raw, err := base64.StdEncoding.DecodeString(encoded)
 	if err != nil {
-		return 0, "", err
+		return nil, err
 	}
 	if len(raw) == 0 || len(raw) > maxOutput {
-		return 0, "", errors.New("invalid artifact length")
+		return nil, errors.New("invalid artifact length")
 	}
 	if format == "png" && !bytes.HasPrefix(raw, []byte{137, 80, 78, 71, 13, 10, 26, 10}) {
-		return 0, "", errors.New("invalid PNG signature")
+		return nil, errors.New("invalid PNG signature")
 	}
 	if format == "pdf" && !bytes.HasPrefix(raw, []byte("%PDF-")) {
-		return 0, "", errors.New("invalid PDF signature")
+		return nil, errors.New("invalid PDF signature")
 	}
 	if format != "png" && format != "pdf" {
-		return 0, "", errors.New("unsupported artifact")
+		return nil, errors.New("unsupported artifact")
+	}
+	return raw, nil
+}
+func saveArtifact(path, format, encoded string) (int, string, error) {
+	raw, err := decodeArtifact(format, encoded)
+	if err != nil {
+		return 0, "", err
 	}
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
@@ -224,6 +231,9 @@ func saveArtifact(path, format, encoded string) (int, string, error) {
 	return n, hex.EncodeToString(digest[:]), nil
 }
 func run(ctx context.Context, args []string, out io.Writer) error {
+	if len(args) == 1 && args[0] == "serve" {
+		return serve(ctx, out)
+	}
 	o, err := parse(args)
 	if err != nil {
 		return err
