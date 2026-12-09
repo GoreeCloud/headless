@@ -102,6 +102,9 @@ func sessionDerive(ctx context.Context, action string, args []string, out io.Wri
 	if e != nil {
 		return e
 	}
+	if e = s.requireNotRevoked(v, key); e != nil {
+		return e
+	}
 	budget, e := sessionExecutionBudget(v, time.Now())
 	if e != nil {
 		return e

@@ -56,3 +56,6 @@ Explicit digest-bound checkpoint from v1 preference-only record produces v2 encr
 
 ## SessionVault expiration and inventory
 Optional v2 envelope authenticates absolute expiration; v1 unlimited compatibility. Run/checkpoint/rotation refuse expired or insufficient lifetime, bound worker timeout and preserve deadline across derivation and encrypted backup restore. Recovery operations remain key-authenticated after expiration. Local wall-clock policy, not global revocation or anti-rollback; cleanup may continue past deadline. GET-only paired metadata inventory, no key/ciphertext/plaintext or execution action, visible metadata unverified until native key authentication. No production credentials or provider integration.
+
+## Local revocation
+Record-specific explicit key/digest-bound revocation, canonical authenticated context+ciphertext identity, HMAC receipt, private 128-entry integrity ledger with synced atomic readback. Run/checkpoint/rotate refuse matching revoked records and malformed ledger; verify/export/import/remove remain recoverable. Reformatting and reimport cannot bypass intact local ledger. No global/lineage revocation, anti-rollback, authenticated completeness, active-run cancellation or same-UID adversary guarantee. Console metadata only.

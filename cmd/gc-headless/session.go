@@ -41,6 +41,7 @@ type sessionProfile struct {
 	Locale       string `json:"locale"`
 }
 type sessionMeta struct {
+	RevokedAt *time.Time `json:"revokedAt,omitempty"`
 	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
 	Name      string     `json:"name"`
 	Created   time.Time  `json:"created"`
@@ -230,17 +231,20 @@ func (s *sessionStore) list() ([]sessionMeta, error) {
 		return nil, e
 	}
 	defer f.Close()
-	entries, e := f.ReadDir(vaultLimit + 2)
+	if _, e = s.readRevocations(); e != nil {
+		return nil, e
+	}
+	entries, e := f.ReadDir(vaultLimit + 3)
 	if e != nil && e != io.EOF {
 		return nil, e
 	}
-	if len(entries) > vaultLimit+1 {
+	if len(entries) > vaultLimit+2 {
 		return nil, errors.New("session vault capacity exceeded")
 	}
 	rows := []sessionMeta{}
 	for _, x := range entries {
 		n := x.Name()
-		if n == "lock" {
+		if n == "lock" || n == "revocations.json" {
 			continue
 		}
 		if !strings.HasPrefix(n, "session-") || !strings.HasSuffix(n, ".json") {
@@ -251,13 +255,24 @@ func (s *sessionStore) list() ([]sessionMeta, error) {
 		if e != nil {
 			return nil, e
 		}
-		rows = append(rows, sessionMeta{ExpiresAt: v.ExpiresAt, Name: name, Created: v.Created, SHA256: d})
+		m := sessionMeta{ExpiresAt: v.ExpiresAt, Name: name, Created: v.Created, SHA256: d}
+		r, e := s.revocation(v, nil)
+		if e != nil {
+			return nil, e
+		}
+		if r != nil {
+			m.RevokedAt = &r.At
+		}
+		rows = append(rows, m)
+		if len(rows) > vaultLimit {
+			return nil, errors.New("session vault capacity exceeded")
+		}
 	}
 	sort.Slice(rows, func(i, j int) bool { return rows[i].Name < rows[j].Name })
 	return rows, nil
 }
 func sessionRun(args []string, out io.Writer) error {
-	usage := errors.New("usage: gc-headless session keygen KEY_FILE | list | save NAME THEME LOCALE KEY_FILE [TTL_SECONDS] | verify NAME KEY_FILE | remove NAME SHA256 KEY_FILE | export NAME KEY_FILE DESTINATION | import NAME KEY_FILE SOURCE")
+	usage := errors.New("usage: gc-headless session keygen KEY_FILE | list | revocations | save NAME THEME LOCALE KEY_FILE [TTL_SECONDS] | verify NAME KEY_FILE | revoke NAME SHA256 KEY_FILE | remove NAME SHA256 KEY_FILE | export NAME KEY_FILE DESTINATION | import NAME KEY_FILE SOURCE")
 	if len(args) == 0 {
 		return usage
 	}
@@ -300,6 +315,19 @@ func sessionRun(args []string, out io.Writer) error {
 	}
 	defer s.close()
 	switch args[0] {
+	case "revocations":
+		if len(args) != 1 {
+			return usage
+		}
+		ledger, e := s.readRevocations()
+		if e != nil {
+			return e
+		}
+		rows := []map[string]any{}
+		for _, r := range ledger.Records {
+			rows = append(rows, map[string]any{"recordIdentity": r.ID, "name": r.Name, "revokedAt": r.At})
+		}
+		return enc.Encode(rows)
 	case "list":
 		if len(args) != 1 {
 			return usage
@@ -355,7 +383,15 @@ func sessionRun(args []string, out io.Writer) error {
 		if _, e = unsealSession(actual, key); e != nil || d != libraryDigest(raw) {
 			return errors.New("encrypted record readback failed")
 		}
-		return enc.Encode(sessionMeta{ExpiresAt: v.ExpiresAt, Name: v.Name, Created: v.Created, SHA256: d})
+		m := sessionMeta{ExpiresAt: v.ExpiresAt, Name: v.Name, Created: v.Created, SHA256: d}
+		r, e := s.revocation(v, key)
+		if e != nil {
+			return e
+		}
+		if r != nil {
+			m.RevokedAt = &r.At
+		}
+		return enc.Encode(m)
 	case "export", "import":
 		if len(args) != 4 || !stepID.MatchString(args[1]) || !filepath.IsAbs(args[3]) {
 			return usage
@@ -390,6 +426,9 @@ func sessionRun(args []string, out io.Writer) error {
 		if _, e = unsealSession(v, key); e != nil {
 			return e
 		}
+		if _, e = s.revocation(v, key); e != nil {
+			return e
+		}
 		raw, e := json.Marshal(v)
 		if e != nil {
 			return e
@@ -411,9 +450,17 @@ func sessionRun(args []string, out io.Writer) error {
 		if _, e = unsealSession(actual, key); e != nil || d != libraryDigest(raw) {
 			return errors.New("encrypted copy readback failed")
 		}
-		return enc.Encode(sessionMeta{ExpiresAt: v.ExpiresAt, Name: v.Name, Created: v.Created, SHA256: d})
-	case "verify", "remove":
-		if args[0] == "verify" && len(args) != 3 || args[0] == "remove" && len(args) != 4 {
+		m := sessionMeta{ExpiresAt: v.ExpiresAt, Name: v.Name, Created: v.Created, SHA256: d}
+		r, e := s.revocation(v, key)
+		if e != nil {
+			return e
+		}
+		if r != nil {
+			m.RevokedAt = &r.At
+		}
+		return enc.Encode(m)
+	case "verify", "remove", "revoke":
+		if args[0] == "verify" && len(args) != 3 || (args[0] == "remove" || args[0] == "revoke") && len(args) != 4 {
 			return usage
 		}
 		key, e := readSessionKey(args[len(args)-1])
@@ -428,6 +475,16 @@ func sessionRun(args []string, out io.Writer) error {
 		if _, e = unsealSession(v, key); e != nil {
 			return e
 		}
+		if args[0] == "revoke" {
+			if args[2] != d {
+				return errors.New("record digest mismatch")
+			}
+			r, e := s.revoke(v, key)
+			if e != nil {
+				return e
+			}
+			return enc.Encode(map[string]any{"status": "revoked", "name": r.Name, "revokedAt": r.At, "recordIdentity": r.ID})
+		}
 		if args[0] == "remove" {
 			if args[2] != d {
 				return errors.New("record digest mismatch")
@@ -440,7 +497,16 @@ func sessionRun(args []string, out io.Writer) error {
 			}
 			return enc.Encode(map[string]string{"status": "removed", "name": v.Name})
 		}
-		return enc.Encode(map[string]string{"status": "authenticated", "name": v.Name, "sha256": d})
+		r, e := s.revocation(v, key)
+		if e != nil {
+			return e
+		}
+		receipt := map[string]any{"status": "authenticated", "name": v.Name, "sha256": d, "locallyRevoked": r != nil}
+		if r != nil {
+			receipt["revokedAt"] = r.At
+			receipt["recordIdentity"] = r.ID
+		}
+		return enc.Encode(receipt)
 	}
 	return usage
 }
@@ -479,6 +545,9 @@ func sessionFixture(ctx context.Context, args []string, out io.Writer) error {
 		return e
 	}
 	p, e := unsealSession(v, key)
+	if e == nil {
+		e = s.requireNotRevoked(v, key)
+	}
 	clear(key)
 	if e != nil {
 		return e
