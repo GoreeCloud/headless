@@ -272,7 +272,7 @@ func (s *sessionStore) list() ([]sessionMeta, error) {
 	return rows, nil
 }
 func sessionRun(args []string, out io.Writer) error {
-	usage := errors.New("usage: gc-headless session keygen KEY_FILE | list | revocations | witness status/enroll/recover | save NAME THEME LOCALE KEY_FILE [TTL_SECONDS] | verify NAME KEY_FILE | revoke NAME SHA256 KEY_FILE | remove NAME SHA256 KEY_FILE | export NAME KEY_FILE DESTINATION | import NAME KEY_FILE SOURCE")
+	usage := errors.New("usage: gc-headless session keygen KEY_FILE | list | revocations | evidence NAME KEY_FILE | anchor export/verify | witness status/enroll/recover | save NAME THEME LOCALE KEY_FILE [TTL_SECONDS] | verify NAME KEY_FILE | revoke NAME SHA256 KEY_FILE | remove NAME SHA256 KEY_FILE | export NAME KEY_FILE DESTINATION | import NAME KEY_FILE SOURCE")
 	if len(args) == 0 {
 		return usage
 	}
@@ -315,6 +315,10 @@ func sessionRun(args []string, out io.Writer) error {
 	}
 	defer s.close()
 	switch args[0] {
+	case "anchor":
+		return s.anchorCommand(args[1:], out)
+	case "evidence":
+		return s.evidenceCommand(args[1:], out)
 	case "witness":
 		return s.witnessCommand(args[1:], out)
 	case "revocations":
@@ -340,6 +344,9 @@ func sessionRun(args []string, out io.Writer) error {
 		}
 		return enc.Encode(rows)
 	case "save":
+		if e = s.evidencePreflight(); e != nil {
+			return e
+		}
 		if (len(args) != 5 && len(args) != 6) || !stepID.MatchString(args[1]) {
 			return usage
 		}
@@ -393,8 +400,14 @@ func sessionRun(args []string, out io.Writer) error {
 		if r != nil {
 			m.RevokedAt = &r.At
 		}
+		if e = s.evidence(v, args[0], "", key); e != nil {
+			return errors.New("record operation completed; lifecycle evidence unavailable: " + e.Error())
+		}
 		return enc.Encode(m)
 	case "export", "import":
+		if e = s.evidencePreflight(); e != nil {
+			return e
+		}
 		if len(args) != 4 || !stepID.MatchString(args[1]) || !filepath.IsAbs(args[3]) {
 			return usage
 		}
@@ -460,6 +473,9 @@ func sessionRun(args []string, out io.Writer) error {
 		if r != nil {
 			m.RevokedAt = &r.At
 		}
+		if e = s.evidence(v, args[0], "", key); e != nil {
+			return errors.New("record operation completed; lifecycle evidence unavailable: " + e.Error())
+		}
 		return enc.Encode(m)
 	case "verify", "remove", "revoke":
 		if args[0] == "verify" && len(args) != 3 || (args[0] == "remove" || args[0] == "revoke") && len(args) != 4 {
@@ -485,6 +501,9 @@ func sessionRun(args []string, out io.Writer) error {
 			if e != nil {
 				return e
 			}
+			if e = s.evidence(v, "revoke", "", key); e != nil {
+				return errors.New("revocation committed; lifecycle evidence unavailable")
+			}
 			return enc.Encode(map[string]any{"status": "revoked", "name": r.Name, "revokedAt": r.At, "recordIdentity": r.ID})
 		}
 		if args[0] == "remove" {
@@ -496,6 +515,9 @@ func sessionRun(args []string, out io.Writer) error {
 			}
 			if e = syncDir(s.dir); e != nil {
 				return e
+			}
+			if e = s.evidence(v, "remove", "", key); e != nil {
+				return errors.New("record removed; lifecycle evidence unavailable")
 			}
 			return enc.Encode(map[string]string{"status": "removed", "name": v.Name})
 		}
@@ -530,14 +552,26 @@ func validPreferenceReceipt(p *sessionProfile, r *preferenceReceipt) bool {
 	return p.Theme == "system" || (p.Theme == "dark") == r.Dark
 }
 func sessionFixture(ctx context.Context, args []string, out io.Writer) error {
-	if len(args) != 2 || !stepID.MatchString(args[0]) {
-		return errors.New("usage: gc-headless session run NAME KEY_FILE")
+	if (len(args) != 2 && len(args) != 4) || !stepID.MatchString(args[0]) {
+		return errors.New("usage: gc-headless session run NAME KEY_FILE [ANCHOR_FILE ANCHOR_SHA256]")
 	}
 	s, e := openSessionStore()
 	if e != nil {
 		return e
 	}
 	defer s.close()
+	if e = s.evidencePreflight(); e != nil {
+		return e
+	}
+	if len(args) == 4 {
+		ledger, err := s.readRevocations()
+		if err != nil {
+			return err
+		}
+		if _, err = verifySessionAnchor(ledger, args[2], args[3]); err != nil {
+			return err
+		}
+	}
 	v, d, e := s.read(args[0])
 	if e != nil {
 		return e
@@ -550,7 +584,9 @@ func sessionFixture(ctx context.Context, args []string, out io.Writer) error {
 	if e == nil {
 		e = s.requireNotRevoked(v, key)
 	}
+	audit := lifecycleKey(key)
 	clear(key)
+	defer clear(audit)
 	if e != nil {
 		return e
 	}
@@ -568,6 +604,9 @@ func sessionFixture(ctx context.Context, args []string, out io.Writer) error {
 	}
 	if _, e = sessionExecutionBudget(v, time.Now()); e != nil {
 		return e
+	}
+	if e = s.evidenceWithKey(v, "run", "", audit); e != nil {
+		return errors.New("session run verified; lifecycle evidence unavailable")
 	}
 	return json.NewEncoder(out).Encode(struct {
 		RecordSHA256 string `json:"recordSha256"`

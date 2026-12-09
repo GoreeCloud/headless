@@ -62,3 +62,6 @@ Record-specific explicit key/digest-bound revocation, canonical authenticated co
 
 ## Local revocation witness
 Version-2 primary requires consistent cumulative witness generations in a separate private sibling directory. Witness published and read back before primary; prefix-only recovery requires exact witness digest. Missing/stale/corrupt single copy fails closed; corrupt primary and divergent history preserved for investigation. Legacy v1 supported until enrollment/new revocation. No whole-state rollback, physical redundancy, authenticated completeness, hostile same-UID or hardware-counter guarantee.
+
+## SessionVault portable anchors and lifecycle receipts
+Explicit caller-supplied anchor digest verifies a consistent v2 revocation prefix; optional guarded run checks under vault lock. No automatic anchor requirement, hardware anti-rollback, remote service or latest-anchor guarantee. Individual immutable HMAC lifecycle receipts use domain-separated derived key; bounded 256, no credentials or plaintext preferences. Successful operation and receipt publication are separate; security-critical revoke/remove remain effective on evidence failure. No authenticated completeness, atomic audit, failed-attempt logging or actual independent-device qualification.
