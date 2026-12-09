@@ -38,7 +38,8 @@
     "test:session-revocation-console": "node workers/verify-session-revocation-console.cjs",
     "test:session-witness": "node workers/verify-session-witness.cjs",
     "test:session-evidence": "node workers/verify-session-evidence.cjs",
-    "test:document": "node workers/verify-document.cjs"
+    "test:document": "node workers/verify-document.cjs",
+    "test:render-studio": "node workers/verify-render-studio.cjs"
   },
   "dependencies": {
     "playwright-core": "1.65.2",

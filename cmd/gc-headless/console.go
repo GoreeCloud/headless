@@ -19,6 +19,7 @@ import (
 )
 
 type consoleAPI interface {
+	SubmitDocument(context.Context, string, local.Document) (local.Job, error)
 	Sessions(context.Context) ([]local.SessionInfo, error)
 	Schedules(context.Context) ([]local.Schedule, error)
 	ScheduleAction(context.Context, local.ScheduleRequest) (local.ScheduleState, error)
@@ -80,6 +81,28 @@ func consoleHandler(c consoleAPI, host, token string, assets map[string][]byte) 
 			return
 		}
 		v, e := c.Submit(r.Context(), q)
+		if e != nil {
+			reject(w, 409, "submission_rejected")
+			return
+		}
+		reply(w, 202, v)
+	})
+	api.HandleFunc("POST /console/documents/{format}", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Content-Type") != "application/json" {
+			reject(w, 415, "json_required")
+			return
+		}
+		format := r.PathValue("format")
+		if format != "png" && format != "pdf" {
+			reject(w, 400, "invalid_document_format")
+			return
+		}
+		d, e := parseDocumentRequest(w, r)
+		if e != nil {
+			reject(w, 400, "invalid_document")
+			return
+		}
+		v, e := c.SubmitDocument(r.Context(), format, local.Document{Version: d.Version, Title: d.Title, Paragraphs: d.Paragraphs})
 		if e != nil {
 			reject(w, 409, "submission_rejected")
 			return
@@ -192,7 +215,11 @@ func consoleHandler(c consoleAPI, host, token string, assets map[string][]byte) 
 			ct = "application/pdf"
 		}
 		w.Header().Set("Content-Type", ct)
-		w.Header().Set("Content-Disposition", "attachment; filename=fixture."+j.Format)
+		name := "fixture"
+		if j.Kind == "document" {
+			name = "document"
+		}
+		w.Header().Set("Content-Disposition", "attachment; filename="+name+"."+j.Format)
 		_, _ = w.Write(b)
 	})
 	mux.Handle("/console/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

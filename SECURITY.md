@@ -68,3 +68,6 @@ Explicit caller-supplied anchor digest verifies a consistent v2 revocation prefi
 
 ## Structured document rendering
 Explicit native JSON-only text input, exact fields, bounded UTF-8 and independent worker validation/escaping. Fixed markup/CSS, JavaScript disabled, offline and route denial, existing masked-home private-network Chromium, no arbitrary URL/HTML/script or session state. Exact DOM text and digests verified, bounded PNG height/artifact, exclusive private output. No external content qualification, comprehensive browser exploit containment, font fidelity or PDF accessibility claim.
+
+## RenderFlow Studio
+Existing owner-paired local API and origin/authentication rules, strict bounded structured text input at both boundaries, isolated-only document worker, shared admission/recovery/cancel gate, input/DOM/artifact receipt. No draft persistence or document text in job metadata; artifact memory retention is lazy TTL, not secure memory erasure. Downloads unencrypted. Server and UI exclude document jobs from fixture baseline/visual tools. No URL or active content expansion, production activation or general egress qualification.

@@ -51,16 +51,18 @@ type Isolation struct {
 	ScratchWritable  bool   `json:"scratchWritable"`
 }
 type Result struct {
-	Isolation      *Isolation   `json:"isolation,omitempty"`
-	Semantic       *Semantic    `json:"semantic,omitempty"`
-	Trace          []TraceEvent `json:"trace,omitempty"`
-	Engine         string       `json:"engine"`
-	BrowserVersion string       `json:"browserVersion"`
-	State          string       `json:"state"`
-	Before         string       `json:"before"`
-	DurationMs     int64        `json:"durationMs"`
-	Bytes          int          `json:"bytes"`
-	SHA256         string       `json:"sha256"`
+	Document       *DocumentReceipt `json:"document,omitempty"`
+	Scope          string           `json:"scope,omitempty"`
+	Isolation      *Isolation       `json:"isolation,omitempty"`
+	Semantic       *Semantic        `json:"semantic,omitempty"`
+	Trace          []TraceEvent     `json:"trace,omitempty"`
+	Engine         string           `json:"engine"`
+	BrowserVersion string           `json:"browserVersion"`
+	State          string           `json:"state"`
+	Before         string           `json:"before"`
+	DurationMs     int64            `json:"durationMs"`
+	Bytes          int              `json:"bytes"`
+	SHA256         string           `json:"sha256"`
 }
 type WorkflowStep struct {
 	ID        string `json:"id"`
@@ -424,4 +426,24 @@ type SessionInfo struct {
 
 func (c *Client) Sessions(ctx context.Context) ([]SessionInfo, error) {
 	return getJSON[[]SessionInfo](ctx, c, "GET", "/v1/sessions", nil, 200)
+}
+
+type Document struct {
+	Version    int      `json:"version"`
+	Title      string   `json:"title"`
+	Paragraphs []string `json:"paragraphs"`
+}
+type DocumentReceipt struct {
+	InputSHA256    string `json:"inputSha256"`
+	TextSHA256     string `json:"textSha256"`
+	Paragraphs     int    `json:"paragraphs"`
+	ScriptDisabled bool   `json:"scriptDisabled"`
+	NetworkDenied  bool   `json:"networkDenied"`
+}
+
+func (c *Client) SubmitDocument(ctx context.Context, format string, d Document) (Job, error) {
+	if format != "png" && format != "pdf" {
+		return Job{}, errors.New("invalid document format")
+	}
+	return getJSON[Job](ctx, c, "POST", "/v1/documents/"+format, d, 202)
 }

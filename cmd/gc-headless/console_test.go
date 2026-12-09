@@ -105,3 +105,8 @@ func (f *fakeConsole) ScheduleAction(_ context.Context, q local.ScheduleRequest)
 func (f *fakeConsole) Sessions(_ context.Context) ([]local.SessionInfo, error) {
 	return []local.SessionInfo{}, nil
 }
+
+func (f *fakeConsole) SubmitDocument(_ context.Context, format string, d local.Document) (local.Job, error) {
+	f.submitted = true
+	return local.Job{Kind: "document", Format: format}, nil
+}
