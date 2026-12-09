@@ -120,15 +120,11 @@ func documentRun(ctx context.Context, args []string, out io.Writer) error {
 	if e != nil {
 		return e
 	}
-	canonical, e := json.Marshal(d)
-	if e != nil {
-		return e
-	}
 	r, e := worker(ctx, options{mode: "document", engine: "chromium", format: *format, isolated: true, timeout: *timeout, document: &d})
 	if e != nil {
 		return errors.New("isolated document execution failed: " + safeSessionFailure(e))
 	}
-	if r.Document == nil || r.Document.InputSHA256 != libraryDigest(canonical) || r.Document.TextSHA256 != libraryDigest([]byte(documentText(d))) || r.Document.Paragraphs != len(d.Paragraphs) || !r.Document.ScriptDisabled || !r.Document.NetworkDenied {
+	if !validDocumentReceipt(d, r.Document) {
 		return errors.New("document receipt not verified")
 	}
 	n, digest, e := saveArtifact(*output, *format, r.Artifact)
@@ -140,4 +136,9 @@ func documentRun(ctx context.Context, args []string, out io.Writer) error {
 	r.Bytes = n
 	r.SHA256 = digest
 	return json.NewEncoder(out).Encode(r)
+}
+
+func validDocumentReceipt(d renderDocument, r *documentReceipt) bool {
+	raw, e := json.Marshal(d)
+	return e == nil && r != nil && r.InputSHA256 == libraryDigest(raw) && r.TextSHA256 == libraryDigest([]byte(documentText(d))) && r.Paragraphs == len(d.Paragraphs) && r.ScriptDisabled && r.NetworkDenied
 }

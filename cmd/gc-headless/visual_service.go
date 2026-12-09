@@ -52,7 +52,7 @@ func (s *fixtureService) compareJobs(w http.ResponseWriter, r *http.Request) {
 	s.purge(time.Now())
 	a, b := s.jobs[q.BaselineID], s.jobs[q.CandidateID]
 	available := func(j *job) bool {
-		return j != nil && j.view.State == "succeeded" && j.view.Format == "png" && j.view.Result != nil && len(j.artifact) > 0 && len(j.artifact) <= maxOutput
+		return j != nil && j.view.Kind != "document" && j.view.State == "succeeded" && j.view.Format == "png" && j.view.Result != nil && len(j.artifact) > 0 && len(j.artifact) <= maxOutput
 	}
 	if !available(a) || !available(b) {
 		s.mu.Unlock()

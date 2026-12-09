@@ -10,3 +10,5 @@
 .library-panel{margin-top:18px}.library-records{display:grid;gap:10px;margin:12px 0}.library-records article{border:1px solid var(--gc-outline-soft);padding:12px;border-radius:12px;overflow-wrap:anywhere}.library-panel>label{display:grid;gap:5px;margin-top:12px}.library-panel>button{margin-top:8px}.library-panel h3{margin-top:20px}
 
 .outbox-view{border-top:1px solid var(--gc-outline-soft);padding-top:10px;margin-top:12px}.outbox-view summary{cursor:pointer;min-height:44px;padding:10px 0}.outbox-view ul{padding-inline-start:20px}.outbox-view li{margin:12px 0}.outbox-view code{overflow-wrap:anywhere}
+
+.render-studio{margin-top:18px}.render-studio textarea{font:inherit;color:inherit;width:100%;resize:vertical;min-height:88px;background:var(--gc-surface);border:1px solid var(--gc-outline);border-radius:12px;padding:10px 12px}.render-studio textarea:focus-visible{outline:3px solid var(--gc-brand);outline-offset:3px}.render-paragraphs{display:grid;gap:12px}.render-digest{overflow-wrap:anywhere}

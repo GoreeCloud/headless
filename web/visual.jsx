@@ -2,7 +2,7 @@
 import React,{useEffect,useState} from 'react';
 export default function VisualGuard({overview,call}){
  const [a,setA]=useState(''),[b,setB]=useState(''),[limit,setLimit]=useState(0),[result,setResult]=useState(null),[mask,setMask]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState('');
- const jobs=(overview?.jobs||[]).filter(j=>j.state==='succeeded'&&j.format==='png'&&j.result);
+ const jobs=(overview?.jobs||[]).filter(j=>j.kind!=='document'&&j.state==='succeeded'&&j.format==='png'&&j.result);
  const selected=jobs.some(j=>j.id===a)&&jobs.some(j=>j.id===b)&&a!==b;
  const valid=selected&&Number.isInteger(limit)&&limit>=0&&limit<=10000;
  useEffect(()=>{

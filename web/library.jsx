@@ -2,7 +2,7 @@
 import React,{useState} from 'react';
 export default function LibraryPanel({overview,call,refreshKey,onJob}){
  const [records,setRecords]=useState([]),[loaded,setLoaded]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[name,setName]=useState(''),[job,setJob]=useState(''),[reference,setReference]=useState(''),[limit,setLimit]=useState(0),[report,setReport]=useState(null),[confirm,setConfirm]=useState(null);
- const jobs=(overview?.jobs||[]).filter(j=>j.state==='succeeded'&&j.format==='png'&&j.result);
+ const jobs=(overview?.jobs||[]).filter(j=>j.kind!=='document'&&j.state==='succeeded'&&j.format==='png'&&j.result);
  const baselines=records.filter(r=>r.kind==='baseline'),chosen=baselines.find(r=>r.name===reference);
  const selected=jobs.find(j=>j.id===job);
  const allowed=selected&&(overview?.policy!=='isolated-only'||selected.profile==='isolated');

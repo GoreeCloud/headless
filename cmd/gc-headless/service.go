@@ -99,12 +99,13 @@ func reject(w http.ResponseWriter, status int, code string) {
 func (s *fixtureService) handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/health", func(w http.ResponseWriter, r *http.Request) {
-		reply(w, 200, map[string]string{"status": "ready", "scope": "fixed-fixture-only", "auth": "local-owner-token", "policy": s.policy})
+		reply(w, 200, map[string]string{"status": "ready", "scope": "controlled-local", "auth": "local-owner-token", "policy": s.policy})
 	})
 	mux.HandleFunc("GET /v1/engines", func(w http.ResponseWriter, r *http.Request) { reply(w, 200, capabilities) })
 	mux.HandleFunc("GET /v1/overview", s.overview)
 	mux.HandleFunc("POST /v1/jobs", s.create)
 	mux.HandleFunc("POST /v1/workflows", s.createWorkflow)
+	mux.HandleFunc("POST /v1/documents/{format}", s.createDocument)
 	mux.HandleFunc("GET /v1/library", s.listLibrary)
 	mux.HandleFunc("GET /v1/schedules", listSchedules)
 	mux.HandleFunc("GET /v1/sessions", listSessions)
@@ -196,14 +197,23 @@ func (s *fixtureService) create(w http.ResponseWriter, r *http.Request) {
 	reply(w, 202, view)
 }
 func (s *fixtureService) execute(ctx context.Context, j *job, q jobRequest) {
+	s.executeOptions(ctx, j, options{isolated: q.Profile == isolatedProfile, mode: "fixture", engine: q.Engine, format: q.Format, timeout: time.Duration(q.TimeoutMs) * time.Millisecond})
+}
+func (s *fixtureService) executeOptions(ctx context.Context, j *job, o options) {
 	defer s.wg.Done()
-	r, err := s.runner(ctx, options{isolated: q.Profile == isolatedProfile, mode: "fixture", engine: q.Engine, format: q.Format, timeout: time.Duration(q.TimeoutMs) * time.Millisecond})
-	if err == nil && q.Profile == isolatedProfile && !validIsolation(r.Isolation) {
+	r, err := s.runner(ctx, o)
+	if err == nil && o.mode == "document" && (o.document == nil || !validDocumentReceipt(*o.document, r.Document) || r.Scope != "structured-document-only" || r.Format != o.format || r.State != "rendered") {
+		err = errors.New("invalid document receipt")
+	}
+	if err == nil && o.isolated && !validIsolation(r.Isolation) {
 		err = errors.New("invalid isolation receipt")
 	}
 	var artifact []byte
-	if err == nil && q.Format != "json" {
-		artifact, err = decodeArtifact(q.Format, r.Artifact)
+	if err == nil && o.format != "json" {
+		artifact, err = decodeArtifact(o.format, r.Artifact)
+		if err == nil && o.mode == "document" && len(artifact) > 2<<20 {
+			err = errors.New("document artifact too large")
+		}
 		if err == nil {
 			d := sha256.Sum256(artifact)
 			r.SHA256 = hex.EncodeToString(d[:])
@@ -231,7 +241,7 @@ func (s *fixtureService) execute(ctx context.Context, j *job, q jobRequest) {
 		j.view.Error = "deadline_exceeded"
 	case err != nil:
 		j.view.State = "failed"
-		j.view.Error = "fixture_failed"
+		j.view.Error = o.mode + "_failed"
 	default:
 		j.view.State = "succeeded"
 		j.view.Result = &r
@@ -284,14 +294,18 @@ func (s *fixtureService) download(w http.ResponseWriter, r *http.Request) {
 		reject(w, 409, "artifact_unavailable")
 		return
 	}
-	data, format := j.artifact, j.view.Format
+	data, format, kind := j.artifact, j.view.Format, j.view.Kind
 	s.mu.Unlock()
 	ct := "image/png"
 	if format == "pdf" {
 		ct = "application/pdf"
 	}
 	w.Header().Set("Content-Type", ct)
-	w.Header().Set("Content-Disposition", "attachment; filename=fixture."+format)
+	name := "fixture"
+	if kind == "document" {
+		name = "document"
+	}
+	w.Header().Set("Content-Disposition", "attachment; filename="+name+"."+format)
 	w.WriteHeader(200)
 	_, _ = w.Write(data)
 }
@@ -344,7 +358,7 @@ func serve(ctx context.Context, args []string, out io.Writer) error {
 	s.policy = *policy
 	defer s.close()
 	srv := &http.Server{Handler: s.handler(), ReadHeaderTimeout: 3 * time.Second, ReadTimeout: 5 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 10 * time.Second, MaxHeaderBytes: 8192}
-	if err = json.NewEncoder(out).Encode(map[string]string{"socket": sock, "tokenFile": tokenPath, "scope": "fixed-fixture-only", "policy": *policy}); err != nil {
+	if err = json.NewEncoder(out).Encode(map[string]string{"socket": sock, "tokenFile": tokenPath, "scope": "controlled-local", "policy": *policy}); err != nil {
 		return err
 	}
 	stopped := make(chan struct{})
@@ -387,5 +401,5 @@ func (s *fixtureService) overview(w http.ResponseWriter, r *http.Request) {
 		}
 		return rows[i].Created.After(rows[j].Created)
 	})
-	reply(w, 200, map[string]any{"scope": "fixed-fixture-only", "policy": s.policy, "blocked": blocked, "active": active, "retained": len(rows), "limit": jobLimit, "accepting": accepting, "jobs": rows})
+	reply(w, 200, map[string]any{"scope": "controlled-local", "policy": s.policy, "blocked": blocked, "active": active, "retained": len(rows), "limit": jobLimit, "accepting": accepting, "jobs": rows})
 }

@@ -66,7 +66,7 @@ func (s *fixtureService) baselineFromJob(id string) (*libraryBaseline, error) {
 	defer s.mu.Unlock()
 	s.purge(time.Now())
 	j := s.jobs[id]
-	if j == nil || j.view.State != "succeeded" || j.view.Format != "png" || j.view.Result == nil {
+	if j == nil || j.view.Kind == "document" || j.view.State != "succeeded" || j.view.Format != "png" || j.view.Result == nil {
 		return nil, errors.New("completed PNG required")
 	}
 	v := j.view.Result
