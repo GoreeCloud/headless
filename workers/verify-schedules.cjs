@@ -53,9 +53,27 @@ async function stop(p){if(p){p.child.kill('SIGTERM');assert.equal((await p.exite
   for(let i=0;i<6;i++)cli(['monitor','named','extra-'+i,'configure','reference','300','0']);
   cli(['monitor','named','overflow','configure','reference','300','0'],false);
   assert.equal(cli(['monitor','list']).length,9);
+  // Seed only this test's synthetic state with durable pending and accepted receipts.
+  // The production writer remains the only normal way to create events.
+  const file=path.join(state,'gc-headless-monitor','schedule-alpha.json');
+  const envelope=JSON.parse(fs.readFileSync(file,'utf8')),payload=JSON.parse(Buffer.from(envelope.payload,'base64').toString());
+  payload.outbox=[{id:'a'.repeat(32),event:'changed'},{id:'b'.repeat(32),event:'recovered',topic:'test'}];
+  payload.accepted=[{id:'c'.repeat(32),topic:'test',cursor:17,at:'2026-12-08T12:00:00Z'}];
+  const raw=Buffer.from(JSON.stringify(payload));envelope.payload=raw.toString('base64');envelope.sha256=require('node:crypto').createHash('sha256').update(raw).digest('hex');fs.writeFileSync(file,JSON.stringify(envelope));
+  await page.getByRole('button',{name:'Refresh schedules'}).click();
+  await page.getByText('Notification outbox · 2/64 pending',{exact:true}).click();
+  await page.getByText('Event key: headless-'+'a'.repeat(32),{exact:true}).waitFor();
+  await page.getByText('Destination not yet pinned',{exact:true}).waitFor();
+  await page.getByText('Pinned topic: test',{exact:true}).waitFor();
+  await page.getByText('Accepted · Cursor 17',{exact:true}).waitFor();
+  assert.equal((await post({action:'publish',name:'alpha'})).status,400);
+  payload.outbox=Array.from({length:64},(_,i)=>({id:(i+1).toString(16).padStart(32,'0'),event:'changed'}));
+  const full=Buffer.from(JSON.stringify(payload));envelope.payload=full.toString('base64');envelope.sha256=require('node:crypto').createHash('sha256').update(full).digest('hex');fs.writeFileSync(file,JSON.stringify(envelope));
+  await page.getByRole('button',{name:'Refresh schedules'}).click();
+  await page.getByText('Outbox full. Further checks are blocked until pending events are published.',{exact:true}).waitFor();
   assert.equal(cli(['recovery','status']).status,'clear');
   await page.setViewportSize({width:390,height:844});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));assert.deepEqual(errors,[]);
   await ctx.close();clean=true;
-  console.log('PASS: authenticated graphical schedules, legacy compatibility, named check, pause/edit/resume, independent history, eight-name limit, auth/origin, mobile viewport');
+  console.log('PASS: authenticated graphical schedules, legacy compatibility, named check, pause/edit/resume, independent history, eight-name limit, auth/origin, mobile viewport, pending/accepted outbox and full capacity warning');
  }finally{if(browser)await browser.close();await stop(bridge);await stop(service);if(clean)fs.rmSync(state,{recursive:true,force:true});else console.error('Preserved test state:',state)}
 })().catch(e=>{console.error(e);process.exitCode=1});

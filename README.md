@@ -271,3 +271,20 @@ The dispatcher takes a verified snapshot of the default and named schedules, sel
 New change/recovery events are committed in the same durable schedule state update as their completed check. Each schedule retains up to 64 pending events independent of the 32-check history. A full outbox blocks further due checks until explicit publication frees capacity. The outbox command lists pending IDs/event types and any pinned topic, plus up to 32 confirmed Notify acceptance receipts. No secrets stored. Existing history-only events are not automatically imported or replayed; legacy explicit publish remains available while retained. To publish a pending event explicitly, use the existing monitor [named NAME] publish headless-EVENT_ID TOPIC TOKEN_FILE command. First attempt pins the topic durably before contacting the fixed local Notify endpoint. Failure or uncertain acceptance leaves the event pending; retry only after investigation with the same topic/key and appropriately scoped credential. A verified response records cursor and retires the pending event in one durable update. No automatic retries, credential persistence, or human-delivery guarantee. Notify retention/idempotency expiry limits deduplication across ambiguous remote acceptance. Previously accepted events are not replayed via retained history. Existing plaintext same-UID trust and filesystem assumptions apply; no power-loss or backup/restore qualification.
 
 Actual sequential isolated checks and paused skip passed in private temporary state. Source tests verify pending survival across history eviction/reopen, topic pinning, failed delivery retention, confirmed retirement and capacity refusal. Notify HTTP contract tested against synthetic receiver; no live Notify listener was present on the laptop, no real alert sent. Foreground combined continuous elapsed-cycle behavior and production service activation remain unqualified.
+
+## Graphical outbox and isolated Notify qualification
+
+The authenticated ChangeSense schedule view now displays pending events, pinned topics, recent acceptance cursors and a full-outbox warning. The SDK preserves outbox and acceptance fields across the existing schedule routes. The console remains read-only for notification publication and never accepts publisher credentials.
+
+The pinned GoreeCloud Notify source at c26c70ef099a5992fc63c2ae4258725249802359 was built offline using existing verified Go modules. The integration harness below requires already reviewed and built Notify and Headless binaries on the authorized Linux host, an available user systemd manager and an isolated network namespace. NOTIFYD is the absolute path to the separately built test service, not a production binary path. The harness refuses the parent network namespace and requires loopback only, generates private synthetic credentials/state and uses a new SQLite database. No external delivery routes or production data.
+
+```sh
+systemd-run --user --wait --pipe --collect --quiet \
+  --property=PrivateNetwork=yes --property=NoNewPrivileges=yes \
+  --property=MemoryMax=768M --property=TasksMax=128 \
+  --property=RuntimeMaxSec=60s --property=KillMode=control-group \
+  --setenv=PARENT_NET="$(readlink /proc/self/ns/net)" \
+  /usr/bin/python3 "$PWD/workers/verify-notify.py" "$NOTIFYD" "$PWD/bin/gc-headless"
+```
+
+The test simulates remote acceptance before local confirmation, verifies denied subscriber publication, replay using the original key, fresh recovery publication, exactly two stored events, durable acceptance retirement and refusal to resend a retired event. Only isolated development API acceptance and retrieval are qualified; production notification delivery, device push, automatic retry, power-loss recovery and human-read proof remain unqualified.
