@@ -21,3 +21,4 @@
 - Persistent owner-local workflow and baseline CLI libraries, immutable verified records, digest-bound removal and manual ChangeSense fixed-fixture checks.
 - Authenticated persistent library API, typed SDK and graphical workflow save/run and baseline save/check/remove with live restart verification.
 - Opt-in foreground ChangeSense scheduler with durable bounded check history, pause/resume, change-episode deduplication and explicit minimized Notify event export/publisher contract.
+- Named ChangeSense schedules, paused interval editing, authenticated schedule management and graphical history, with actual elapsed repeat-interval verification.

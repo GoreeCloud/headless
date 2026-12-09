@@ -360,3 +360,42 @@ func (c *Client) Library(ctx context.Context) ([]LibraryInfo, error) {
 func (c *Client) LibraryAction(ctx context.Context, q LibraryRequest) (LibraryResult, error) {
 	return getJSON[LibraryResult](ctx, c, "POST", "/v1/library", q, 200)
 }
+
+// Schedule management never starts a background process or sends notifications.
+type ScheduleRequest struct {
+	Action          string `json:"action"`
+	Name            string `json:"name"`
+	Baseline        string `json:"baseline,omitempty"`
+	IntervalSeconds int    `json:"intervalSeconds,omitempty"`
+	MaxChangedBps   int    `json:"maxChangedBps,omitempty"`
+}
+type ScheduleCheck struct {
+	At              time.Time      `json:"at"`
+	Status          string         `json:"status"`
+	Visual          *VisualReceipt `json:"visual,omitempty"`
+	SemanticChanged bool           `json:"semanticChanged,omitempty"`
+	EventID         string         `json:"eventId,omitempty"`
+	Event           string         `json:"event,omitempty"`
+}
+type ScheduleState struct {
+	Paused          bool            `json:"paused"`
+	Version         int             `json:"version"`
+	Baseline        string          `json:"baseline"`
+	BaselineSHA256  string          `json:"baselineSha256"`
+	IntervalSeconds int             `json:"intervalSeconds"`
+	MaxChangedBps   int             `json:"maxChangedBps"`
+	NextDue         time.Time       `json:"nextDue"`
+	Episode         bool            `json:"episode"`
+	History         []ScheduleCheck `json:"history"`
+}
+type Schedule struct {
+	Name  string        `json:"name"`
+	State ScheduleState `json:"state"`
+}
+
+func (c *Client) Schedules(ctx context.Context) ([]Schedule, error) {
+	return getJSON[[]Schedule](ctx, c, "GET", "/v1/schedules", nil, 200)
+}
+func (c *Client) ScheduleAction(ctx context.Context, q ScheduleRequest) (ScheduleState, error) {
+	return getJSON[ScheduleState](ctx, c, "POST", "/v1/schedules", q, 200)
+}

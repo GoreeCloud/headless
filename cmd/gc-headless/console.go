@@ -19,6 +19,8 @@ import (
 )
 
 type consoleAPI interface {
+	Schedules(context.Context) ([]local.Schedule, error)
+	ScheduleAction(context.Context, local.ScheduleRequest) (local.ScheduleState, error)
 	Library(context.Context) ([]local.LibraryInfo, error)
 	LibraryAction(context.Context, local.LibraryRequest) (local.LibraryResult, error)
 	CompareVisual(context.Context, local.VisualRequest) (local.VisualResult, error)
@@ -103,6 +105,27 @@ func consoleHandler(c consoleAPI, host, token string, assets map[string][]byte) 
 			return
 		}
 		reply(w, 202, v)
+	})
+	api.HandleFunc("GET /console/schedules", func(w http.ResponseWriter, r *http.Request) {
+		v, e := c.Schedules(r.Context())
+		if e != nil {
+			reject(w, 409, "monitor_unavailable")
+			return
+		}
+		reply(w, 200, v)
+	})
+	api.HandleFunc("POST /console/schedules", func(w http.ResponseWriter, r *http.Request) {
+		q, e := parseScheduleRequest(w, r)
+		if e != nil {
+			reject(w, 400, "invalid_schedule_request")
+			return
+		}
+		v, e := c.ScheduleAction(r.Context(), q)
+		if e != nil {
+			reject(w, 409, "schedule_operation_rejected")
+			return
+		}
+		reply(w, 200, v)
 	})
 	api.HandleFunc("GET /console/library", func(w http.ResponseWriter, r *http.Request) {
 		v, e := c.Library(r.Context())

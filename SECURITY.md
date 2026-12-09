@@ -35,3 +35,6 @@ Existing owner-local bearer and console Host/Origin gates protect library metada
 
 ## ChangeSense foreground monitor
 Explicit configuration pins isolated baseline digest, interval 60–86400 seconds and exact threshold. No auto-start or catch-up replay. Bounded 32-entry private history, durable attempt reservation, exclusive check lock and recovery gate; failed checks preserve episode state. State digest detects accidental corruption, not malicious same-UID changes. Explicit retained-event export and publication only; fixed loopback Notify endpoint, bounded response, no proxies/redirects or automatic retries, private scoped token file, minimized generic payload, verified acceptance receipt. No live delivery qualification, persistent outbox, encryption or production monitoring.
+
+## Named ChangeSense schedules
+Up to eight named schedules plus the legacy default; independent bounded state and histories with one shared exclusive monitor lock, existing library and recovery gates. Named authenticated management accepts bounded strict JSON and configure/pause/resume/interval only, no execution or publisher credentials. Interval changes require pause. No schedule overwrite or automatic background orchestration. Live repeat interval and graphical management verified in temporary test state. Durable event outbox and live Notify qualification remain open.

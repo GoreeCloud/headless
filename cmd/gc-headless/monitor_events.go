@@ -46,11 +46,12 @@ func monitorEvents(v monitorState, topic string) []monitorEvent {
 	}
 	return rows
 }
-func monitorExport(args []string, out io.Writer) error {
+func monitorExport(args []string, out io.Writer) error { return monitorExportNamed(args, out, "") }
+func monitorExportNamed(args []string, out io.Writer, name string) error {
 	if len(args) != 1 || !stepID.MatchString(args[0]) {
 		return errors.New("usage: gc-headless monitor events TOPIC")
 	}
-	s, e := openMonitor()
+	s, e := openMonitorNamed(name)
 	if e != nil {
 		return e
 	}
@@ -101,10 +102,13 @@ func publishMonitorEvent(ctx context.Context, endpoint, token string, event moni
 	return result.Cursor, nil
 }
 func monitorPublish(ctx context.Context, args []string, out io.Writer) error {
+	return monitorPublishNamed(ctx, args, out, "")
+}
+func monitorPublishNamed(ctx context.Context, args []string, out io.Writer, name string) error {
 	if len(args) != 3 || !strings.HasPrefix(args[0], "headless-") || !visualJobID.MatchString(strings.TrimPrefix(args[0], "headless-")) || !stepID.MatchString(args[1]) {
 		return errors.New("usage: gc-headless monitor publish EVENT_KEY TOPIC TOKEN_FILE")
 	}
-	s, e := openMonitor()
+	s, e := openMonitorNamed(name)
 	if e != nil {
 		return e
 	}
