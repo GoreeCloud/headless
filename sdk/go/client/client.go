@@ -412,3 +412,15 @@ func (c *Client) Schedules(ctx context.Context) ([]Schedule, error) {
 func (c *Client) ScheduleAction(ctx context.Context, q ScheduleRequest) (ScheduleState, error) {
 	return getJSON[ScheduleState](ctx, c, "POST", "/v1/schedules", q, 200)
 }
+
+// Session inventory contains only unverified visible envelope metadata.
+type SessionInfo struct {
+	Name      string     `json:"name"`
+	Created   time.Time  `json:"created"`
+	SHA256    string     `json:"sha256"`
+	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
+}
+
+func (c *Client) Sessions(ctx context.Context) ([]SessionInfo, error) {
+	return getJSON[[]SessionInfo](ctx, c, "GET", "/v1/sessions", nil, 200)
+}

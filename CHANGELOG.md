@@ -27,3 +27,4 @@
 - SessionVault encrypted preference storage, explicit private key generation, authenticated verification, encrypted export/import and digest-bound removal.
 - SessionVault explicit isolated Chromium preference execution and verified locale/color-scheme receipts with repeat continuity.
 - SessionVault controlled synthetic browser checkpoint, isolated restoration and explicit digest-bound copy-based key rotation with encrypted backup regression.
+- SessionVault authenticated optional expiration, deadline-preserving checkpoint/rotation, read-only local API/SDK and graphical inventory.

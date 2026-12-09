@@ -101,3 +101,7 @@ func (f *fakeConsole) Schedules(_ context.Context) ([]local.Schedule, error) {
 func (f *fakeConsole) ScheduleAction(_ context.Context, q local.ScheduleRequest) (local.ScheduleState, error) {
 	return local.ScheduleState{}, nil
 }
+
+func (f *fakeConsole) Sessions(_ context.Context) ([]local.SessionInfo, error) {
+	return []local.SessionInfo{}, nil
+}
