@@ -35,3 +35,4 @@
 - RenderFlow Studio paired document editor, built-in starter templates, asynchronous isolated API and typed SDK, verified downloads and fixture-only baseline exclusions.
 - DestinationGuard offline deny-by-default URL, address, redirect and connection-pin policy evaluator with adversarial tests.
 - DestinationGuard internal pinned HTTPS plain-text transport, actual TCP/TLS tests, bounded responses and redirect-policy tests.
+- DestinationGuard internal authenticated DNS-over-TLS A-record adapter, bounded strict wire profile and disposable encrypted DNS qualification.
