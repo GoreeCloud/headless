@@ -25,3 +25,4 @@
 - Combined sequential ChangeSense dispatcher, durable per-schedule notification outbox and explicit topic-pinned acceptance tracking.
 - Graphical notification outbox and acceptance receipts; isolated real Notify API qualification harness.
 - SessionVault encrypted preference storage, explicit private key generation, authenticated verification, encrypted export/import and digest-bound removal.
+- SessionVault explicit isolated Chromium preference execution and verified locale/color-scheme receipts with repeat continuity.

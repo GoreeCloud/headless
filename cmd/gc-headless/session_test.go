@@ -91,3 +91,21 @@ func TestSessionLifecycle(t *testing.T) {
 		t.Fatal(out.String(), e)
 	}
 }
+
+func TestPreferenceReceipt(t *testing.T) {
+	p := &sessionProfile{1, "chromium", "dark", "en-GB"}
+	good := &preferenceReceipt{"dark", "en-GB", true}
+	if !validPreferenceReceipt(p, good) || validPreferenceReceipt(nil, good) || validPreferenceReceipt(p, nil) {
+		t.Fatal("receipt presence")
+	}
+	bad := *good
+	bad.Dark = false
+	if validPreferenceReceipt(p, &bad) {
+		t.Fatal("wrong color scheme")
+	}
+	bad = *good
+	bad.Locale = "en-US"
+	if validPreferenceReceipt(p, &bad) {
+		t.Fatal("wrong locale")
+	}
+}

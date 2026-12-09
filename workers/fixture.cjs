@@ -27,7 +27,9 @@ async function execute(options) {
     const launch={headless:true,timeout:20000,handleSIGINT:true,handleSIGTERM:true,handleSIGHUP:true};
     if (options.engine === 'chromium') launch.chromiumSandbox=true;
     browser=await type.launch(launch);mark("browser_launched");
-    context=await browser.newContext({viewport:{width:800,height:600},deviceScaleFactor:1,offline:true,serviceWorkers:'block',acceptDownloads:false});
+    const prefs=options.preferences;
+    if(prefs&&(options.engine!=='chromium'||options.format!=='json'||!['light','dark','system'].includes(prefs.theme)||!['en-US','en-GB'].includes(prefs.locale)))throw Error('Invalid fixture preferences');
+    context=await browser.newContext({viewport:{width:800,height:600},deviceScaleFactor:1,offline:true,serviceWorkers:'block',acceptDownloads:false,...(prefs?{locale:prefs.locale,colorScheme:prefs.theme==='system'?null:prefs.theme}:{})});
     await context.route('**/*', route=>route.abort());
     const page=await context.newPage();
     page.setDefaultTimeout(5000);
@@ -43,6 +45,11 @@ async function execute(options) {
     if (state !== 'verified' || title !== 'Headless fixture') throw new Error('Fixture verification failed');
     mark("after_verified");
     result={semantic:{before:semanticBefore,after:semanticAfter},trace,engine:options.engine,browserVersion:browser.version(),playwright:version,title,before,state,format:options.format,scope:'fixed-fixture-only'};
+    if(prefs){
+      const actual=await page.evaluate(()=>({locale:navigator.language,dark:matchMedia('(prefers-color-scheme: dark)').matches}));
+      if(actual.locale!==prefs.locale||(prefs.theme!=='system'&&actual.dark!==(prefs.theme==='dark')))throw Error('Preference verification failed');
+      result.preferences={theme:prefs.theme,...actual};
+    }
     if (options.format === 'png') result.artifact=(await page.screenshot({type:'png',timeout:5000})).toString('base64');
     if (options.format === 'pdf') result.artifact=(await page.pdf({format:'A4',printBackground:true})).toString('base64');
     mark("artifact_ready");

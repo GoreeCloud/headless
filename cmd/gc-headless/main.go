@@ -24,23 +24,24 @@ const maxOutput = 4 << 20
 const maxTimeout = 45 * time.Second
 
 type result struct {
-	Semantic        *semanticReceipt  `json:"semantic,omitempty"`
-	Trace           []traceEvent      `json:"trace,omitempty"`
-	Isolation       *isolationReceipt `json:"isolation,omitempty"`
-	Engine          string            `json:"engine"`
-	BrowserVersion  string            `json:"browserVersion,omitempty"`
-	Playwright      string            `json:"playwright"`
-	Title           string            `json:"title,omitempty"`
-	Before          string            `json:"before,omitempty"`
-	State           string            `json:"state,omitempty"`
-	Format          string            `json:"format,omitempty"`
-	Scope           string            `json:"scope,omitempty"`
-	SandboxRequired bool              `json:"sandboxRequired,omitempty"`
-	DurationMs      int64             `json:"durationMs,omitempty"`
-	Artifact        string            `json:"artifact,omitempty"`
-	Output          string            `json:"output,omitempty"`
-	Bytes           int               `json:"bytes,omitempty"`
-	SHA256          string            `json:"sha256,omitempty"`
+	Preferences     *preferenceReceipt `json:"preferences,omitempty"`
+	Semantic        *semanticReceipt   `json:"semantic,omitempty"`
+	Trace           []traceEvent       `json:"trace,omitempty"`
+	Isolation       *isolationReceipt  `json:"isolation,omitempty"`
+	Engine          string             `json:"engine"`
+	BrowserVersion  string             `json:"browserVersion,omitempty"`
+	Playwright      string             `json:"playwright"`
+	Title           string             `json:"title,omitempty"`
+	Before          string             `json:"before,omitempty"`
+	State           string             `json:"state,omitempty"`
+	Format          string             `json:"format,omitempty"`
+	Scope           string             `json:"scope,omitempty"`
+	SandboxRequired bool               `json:"sandboxRequired,omitempty"`
+	DurationMs      int64              `json:"durationMs,omitempty"`
+	Artifact        string             `json:"artifact,omitempty"`
+	Output          string             `json:"output,omitempty"`
+	Bytes           int                `json:"bytes,omitempty"`
+	SHA256          string             `json:"sha256,omitempty"`
 }
 type capability struct {
 	Engine  string   `json:"engine"`
@@ -81,6 +82,7 @@ func (l *limited) Write(p []byte) (int, error) {
 }
 
 type options struct {
+	preferences                  *sessionProfile
 	isolated                     bool
 	mode, engine, format, output string
 	timeout                      time.Duration
@@ -132,6 +134,9 @@ func parse(args []string) (options, error) {
 	return o, nil
 }
 func worker(parent context.Context, o options) (r result, err error) {
+	if o.preferences != nil && (!o.isolated || o.engine != "chromium" || o.mode != "fixture" || o.format != "json" || !validSessionProfile(*o.preferences)) {
+		return r, errors.New("invalid preference execution scope")
+	}
 	ctx, cancel := context.WithTimeout(parent, o.timeout)
 	defer cancel()
 	path, err := filepath.Abs("workers/fixture.cjs")
@@ -237,6 +242,9 @@ func worker(parent context.Context, o options) (r result, err error) {
 	if o.isolated && !validIsolation(r.Isolation) {
 		return r, errors.New("isolation receipt not verified")
 	}
+	if !validPreferenceReceipt(o.preferences, r.Preferences) {
+		return r, errors.New("preference receipt not verified")
+	}
 	if !o.isolated && r.Isolation != nil {
 		return r, errors.New("unexpected isolation receipt")
 	}
@@ -274,6 +282,9 @@ func saveArtifact(path, format, encoded string) (int, string, error) {
 }
 func run(ctx context.Context, args []string, out io.Writer) error {
 	if len(args) > 0 && args[0] == "session" {
+		if len(args) > 1 && args[1] == "run" {
+			return sessionFixture(ctx, args[2:], out)
+		}
 		return sessionRun(args[1:], out)
 	}
 	if len(args) > 0 && args[0] == "monitor" {

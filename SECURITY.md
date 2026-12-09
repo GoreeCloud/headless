@@ -47,3 +47,6 @@ The paired console and typed SDK preserve pending event/acceptance metadata on t
 
 ## SessionVault preference foundation
 Explicit owner-local CLI only, bounded immutable preferences, AES-256-GCM random nonce, authenticated format/name/time context, external private raw random key file and encrypted backup/import. No cookies, passwords, existing profiles, authenticated sessions or automatic browser restoration. Visible metadata is unauthenticated until key verification. No key recovery, memory protection, same-UID isolation, secure erasure or cryptographic audit claim. No production data.
+
+## SessionVault preference execution
+Native explicit authenticated run passes only two bounded non-secret preference enums to isolated Chromium fixed fixtures. No encryption key/path, profile name, encrypted record, cookie or login data crosses that worker argument boundary. Independent actual locale/media-query receipt, ordinary fixture receipt exclusion, existing masked-home and worker recovery gate. No browser persistent state, key-provider connection or automatic execution. Preference enums and authorized receipt are visible; no full process-memory protection claim.

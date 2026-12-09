@@ -2,6 +2,7 @@
 package main
 
 import (
+	"context"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/rand"
@@ -396,4 +397,66 @@ func sessionRun(args []string, out io.Writer) error {
 		return enc.Encode(map[string]string{"status": "authenticated", "name": v.Name, "sha256": d})
 	}
 	return usage
+}
+
+// Only allow-listed, non-secret preferences are passed across the worker boundary.
+type preferenceReceipt struct {
+	Theme  string `json:"theme"`
+	Locale string `json:"locale"`
+	Dark   bool   `json:"dark"`
+}
+
+func validPreferenceReceipt(p *sessionProfile, r *preferenceReceipt) bool {
+	if p == nil {
+		return r == nil
+	}
+	if r == nil || r.Theme != p.Theme || r.Locale != p.Locale {
+		return false
+	}
+	return p.Theme == "system" || (p.Theme == "dark") == r.Dark
+}
+func sessionFixture(ctx context.Context, args []string, out io.Writer) error {
+	if len(args) != 2 || !stepID.MatchString(args[0]) {
+		return errors.New("usage: gc-headless session run NAME KEY_FILE")
+	}
+	s, e := openSessionStore()
+	if e != nil {
+		return e
+	}
+	defer s.close()
+	v, d, e := s.read(args[0])
+	if e != nil {
+		return e
+	}
+	key, e := readSessionKey(args[1])
+	if e != nil {
+		return e
+	}
+	p, e := unsealSession(v, key)
+	clear(key)
+	if e != nil {
+		return e
+	}
+	r, e := worker(ctx, options{mode: "fixture", engine: "chromium", format: "json", isolated: true, timeout: maxTimeout, preferences: &p})
+	if e != nil {
+		return errors.New("isolated session fixture failed: " + safeSessionFailure(e))
+	}
+	return json.NewEncoder(out).Encode(struct {
+		RecordSHA256 string `json:"recordSha256"`
+		Result       result `json:"result"`
+	}{d, r})
+}
+func safeSessionFailure(e error) string {
+	switch {
+	case errors.Is(e, errIsolationCleanup):
+		return "worker cleanup unconfirmed"
+	case errors.Is(e, errWorkerBusy):
+		return "worker busy"
+	case errors.Is(e, context.Canceled):
+		return "cancelled"
+	case errors.Is(e, context.DeadlineExceeded):
+		return "deadline exceeded"
+	default:
+		return "execution or verification failed"
+	}
 }
