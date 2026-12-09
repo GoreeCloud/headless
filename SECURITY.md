@@ -77,3 +77,6 @@ Exact canonical HTTPS URL allowlist; conservative public IPv4-only screening, al
 
 ## Restricted HTTPS transport foundation
 Internal-only fetch shares DestinationGuard pin screening; explicit resolver contract, numeric TCP4 port 443, actual peer verification, hostname-bound TLS 1.2+, system trust roots, no proxy/fallback/automatic redirect/reuse, same-origin exact redirect checks, bounded UTF-8 plain text only. Test-owned loopback TLS tests invoke lower-level helper; public policy rejects loopback. No live public DNS or external egress qualification, public fetch API or browser network activation.
+
+## Encrypted DNS adapter
+Explicit owner-authorized numeric IPv4 resolver and port 853, explicit cloned trust roots, verified peer and TLS hostname, bounded fresh DNS-over-TLS A/IN exchange. Strict exact question and owner, no generic compression traversal, aliases, AAAA or authority/additional sections. All returned A answers screened; no AAAA query, DNSSEC verification, external resolver activation, system DNS fallback or browser network change. Resolver infrastructure RFC1918 exception is not a website destination exception. Test-only loopback endpoints and certificates.
