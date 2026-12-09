@@ -65,3 +65,6 @@ Version-2 primary requires consistent cumulative witness generations in a separa
 
 ## SessionVault portable anchors and lifecycle receipts
 Explicit caller-supplied anchor digest verifies a consistent v2 revocation prefix; optional guarded run checks under vault lock. No automatic anchor requirement, hardware anti-rollback, remote service or latest-anchor guarantee. Individual immutable HMAC lifecycle receipts use domain-separated derived key; bounded 256, no credentials or plaintext preferences. Successful operation and receipt publication are separate; security-critical revoke/remove remain effective on evidence failure. No authenticated completeness, atomic audit, failed-attempt logging or actual independent-device qualification.
+
+## Structured document rendering
+Explicit native JSON-only text input, exact fields, bounded UTF-8 and independent worker validation/escaping. Fixed markup/CSS, JavaScript disabled, offline and route denial, existing masked-home private-network Chromium, no arbitrary URL/HTML/script or session state. Exact DOM text and digests verified, bounded PNG height/artifact, exclusive private output. No external content qualification, comprehensive browser exploit containment, font fidelity or PDF accessibility claim.

@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -116,10 +117,10 @@ func prepareRuntime(scratch string) (string, string, string, []runtimeMount, err
 	return home, cwd, base, mounts, nil
 }
 
-// Launch only the fixed fixture in a uniquely named transient user unit.
+// Launch a fixed fixture or structured document in a uniquely named transient user unit.
 func isolatedCommand(ctx context.Context, o options, scratch, unit string) (*exec.Cmd, func() error, error) {
-	if o.engine != "chromium" || o.mode != "fixture" {
-		return nil, nil, errors.New("isolation preview supports Chromium fixtures only")
+	if o.engine != "chromium" || (o.mode != "fixture" && o.mode != "document") {
+		return nil, nil, errors.New("isolation preview supports Chromium fixtures and structured documents only")
 	}
 	parent, e := os.Readlink("/proc/self/ns/net")
 	if e != nil {
@@ -148,6 +149,13 @@ func isolatedCommand(ctx context.Context, o options, scratch, unit string) (*exe
 		}
 	}
 	cmd := exec.CommandContext(ctx, "/usr/bin/systemd-run", args...)
+	if o.mode == "document" {
+		raw, e := json.Marshal(o.document)
+		if e != nil {
+			return nil, nil, e
+		}
+		cmd.Stdin = strings.NewReader(string(raw))
+	}
 	stop := func() error {
 		c, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 		defer cancel()

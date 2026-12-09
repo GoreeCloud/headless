@@ -3,7 +3,7 @@
 // No fallback: independently inspect actual kernel state before invoking Chromium.
 const fs=require('node:fs');
 const path=require('node:path');
-const {validate,execute}=require('./fixture.cjs');
+const {validate,execute,renderDocument}=require('./fixture.cjs');
 function coveringMount(target) {
  const real=fs.realpathSync(target);
  const decode=s=>s.replace(/\\([0-7]{3})/g,(_,oct)=>String.fromCharCode(parseInt(oct,8)));
@@ -42,7 +42,14 @@ function inspect(parentNet,hostHome,hostCheckout){
 }
 async function main(){
  const [parentNet,hostHome,hostCheckout,...args]=process.argv.slice(2);
- const options=validate(args.slice(0,3));
+ if(args.length===3&&args[0]==='document'&&args[1]==='chromium'&&['png','pdf'].includes(args[2])){
+  const isolation=inspect(parentNet,hostHome,hostCheckout);
+  const chunks=[];let length=0;
+  for await(const chunk of process.stdin){length+=chunk.length;if(length>256*1024)throw Error('Document input limit');chunks.push(chunk)}
+  const result=await renderDocument(Buffer.concat(chunks),args[2]);
+  process.stdout.write(JSON.stringify({...result,isolation})+'\n');return;
+ }
+  const options=validate(args.slice(0,3));
  if(args.length!==3){
   if((args.length!==5&&args.length!==6)||options.format!=='json'||!['light','dark','system'].includes(args[3])||!['en-US','en-GB'].includes(args[4]))throw Error('Invalid isolated preference arguments');
   options.preferences={theme:args[3],locale:args[4]};

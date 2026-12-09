@@ -83,7 +83,31 @@ async function execute(options) {
   result.durationMs=Number((process.hrtime.bigint()-start)/1000000n);
   return result;
 }
+async function renderDocument(raw,format){
+  const crypto=require('node:crypto'),hash=b=>crypto.createHash('sha256').update(b).digest('hex');
+  const d=JSON.parse(raw.toString('utf8'));
+  if(version!==PIN||!['png','pdf'].includes(format)||!d||Object.keys(d).sort().join(',')!=='paragraphs,title,version'||d.version!==1||typeof d.title!=='string'||Buffer.byteLength(d.title)>256||!Array.isArray(d.paragraphs)||d.paragraphs.length<1||d.paragraphs.length>12)throw Error('Invalid document request');
+  for(const s of [d.title,...d.paragraphs])if(typeof s!=='string'||!s.trim()||Buffer.byteLength(s)>2048||/[\x00-\x08\x0b-\x1f\x7f\ufffd]/u.test(s))throw Error('Invalid document text');
+  const escape=s=>s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const html='<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; base-uri \'none\'; form-action \'none\'"><title>Headless document</title><style>body{font:16px sans-serif;margin:36px;color:#202124;background:white}h1{font-size:26px;overflow-wrap:anywhere;white-space:pre-wrap}p{line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere;break-inside:avoid}main{max-width:720px}</style></head><body><main><h1>'+escape(d.title)+'</h1>'+d.paragraphs.map(p=>'<p>'+escape(p)+'</p>').join('')+'</main></body></html>';
+  let browser,context;
+  try{
+    browser=await chromium.launch({headless:true,chromiumSandbox:true,timeout:20000});
+    context=await browser.newContext({viewport:{width:800,height:600},deviceScaleFactor:1,offline:true,javaScriptEnabled:false,serviceWorkers:'block',acceptDownloads:false});
+    let requests=0;
+    await context.route('**/*',route=>{requests++;return route.abort()});
+    const page=await context.newPage();
+    await page.setContent(html,{waitUntil:'domcontentloaded',timeout:5000});
+    const h=await page.locator('main > h1').textContent({timeout:5000});
+    const paragraphs=await page.locator('main > p').allTextContents();
+    if(h!==d.title||paragraphs.length!==d.paragraphs.length||paragraphs.some((p,i)=>p!==d.paragraphs[i])||await page.locator('script,iframe,object,embed,img,link,form,a').count()!==0||requests!==0||page.url()!=='about:blank')throw Error('Document structure verification failed');
+    if(format==='png'&&await page.evaluate(()=>document.documentElement.scrollHeight)>3200)throw Error('PNG height limit; use PDF');
+    const artifact=format==='png'?await page.screenshot({type:'png',fullPage:true,timeout:5000}):await page.pdf({format:'A4',printBackground:true});
+    if(requests!==0||page.url()!=='about:blank'||artifact.length>2*1024*1024)throw Error('Document boundary verification failed');
+    return {engine:'chromium',browserVersion:browser.version(),playwright:version,scope:'structured-document-only',state:'rendered',format,artifact:artifact.toString('base64'),document:{inputSha256:hash(raw),textSha256:hash([h,...paragraphs].join('\n')),paragraphs:paragraphs.length,scriptDisabled:true,networkDenied:true}};
+  }finally{try{if(context)await context.close()}finally{if(browser)await browser.close()}}
+}
 if (require.main === module) {
   Promise.resolve().then(()=>execute(validate(process.argv.slice(2)))).then(r=>process.stdout.write(JSON.stringify(r)+'\n')).catch(e=>{process.stderr.write('Headless fixture failed: '+e.message+'\n');process.exitCode=1;});
 }
-module.exports={validate,execute};
+module.exports={validate,execute,renderDocument};

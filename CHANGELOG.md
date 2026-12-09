@@ -31,3 +31,4 @@
 - SessionVault explicit record-specific local revocation, durable authenticated receipts and graphical inventory indicators.
 - SessionVault immutable revocation witness generations, digest-bound prefix recovery and stale/missing-ledger detection.
 - SessionVault portable revocation anchors, optional anchor-guarded execution and authenticated bounded lifecycle evidence.
+- RenderFlow structured local document rendering to bounded PNG/PDF through verified isolated Chromium.
