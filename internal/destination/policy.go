@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// Package destination models a deliberately narrow, offline destination policy.
-// It does not resolve names, dial sockets or authorize browser network access.
+// Package destination contains the offline policy and an internal restricted
+// transport foundation. Browser network access is not enabled.
 package destination
 
 import (
@@ -123,7 +123,7 @@ func ValidatePolicy(p Policy) error {
 // Evaluate uses supplied synthetic observations only. The deterministic pin is
 // the smallest validated address. Every answer must pass, not just the pin.
 // A future transport must actually dial the pin, validate the socket peer and
-// preserve the original hostname for certificate validation. No dialer exists here.
+// preserve the original hostname for certificate validation. This evaluator itself does not dial.
 func Evaluate(p Policy, s Scenario) Decision {
 	d := Decision{Status: "denied", Scope: "offline-policy-simulation", Hop: 0}
 	deny := func(reason string) Decision { d.Reason = reason; return d }
@@ -157,25 +157,12 @@ func Evaluate(p Policy, s Scenario) Decision {
 			return deny("redirect_loop")
 		}
 		seen[h.URL] = true
-		if len(h.Answers) < 1 || len(h.Answers) > MaxAnswers {
-			return deny("invalid_dns_answer_count")
+		pin, reason := selectPin(h.Answers)
+		if reason != "" {
+			return deny(reason)
 		}
-		addresses := make([]netip.Addr, 0, len(h.Answers))
-		unique := map[netip.Addr]bool{}
-		for _, raw := range h.Answers {
-			a, ok := publicIPv4(raw)
-			if !ok {
-				return deny("address_denied")
-			}
-			if unique[a] {
-				return deny("duplicate_dns_answer")
-			}
-			unique[a] = true
-			addresses = append(addresses, a)
-		}
-		sort.Slice(addresses, func(i, j int) bool { return addresses[i].Less(addresses[j]) })
 		peer, ok := publicIPv4(h.Peer)
-		if !ok || peer != addresses[0] {
+		if !ok || peer != pin {
 			return deny("peer_pin_mismatch")
 		}
 		d.Checked++
@@ -183,4 +170,25 @@ func Evaluate(p Policy, s Scenario) Decision {
 	d.Status = "simulation_passed"
 	d.Reason = ""
 	return d
+}
+
+func selectPin(answers []string) (netip.Addr, string) {
+	if len(answers) < 1 || len(answers) > MaxAnswers {
+		return netip.Addr{}, "invalid_dns_answer_count"
+	}
+	addresses := make([]netip.Addr, 0, len(answers))
+	unique := map[netip.Addr]bool{}
+	for _, raw := range answers {
+		a, ok := publicIPv4(raw)
+		if !ok {
+			return netip.Addr{}, "address_denied"
+		}
+		if unique[a] {
+			return netip.Addr{}, "duplicate_dns_answer"
+		}
+		unique[a] = true
+		addresses = append(addresses, a)
+	}
+	sort.Slice(addresses, func(i, j int) bool { return addresses[i].Less(addresses[j]) })
+	return addresses[0], ""
 }

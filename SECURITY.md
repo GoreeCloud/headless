@@ -74,3 +74,6 @@ Existing owner-paired local API and origin/authentication rules, strict bounded 
 
 ## DestinationGuard offline model
 Exact canonical HTTPS URL allowlist; conservative public IPv4-only screening, all-answer rejection, deterministic pin comparison, same-origin bounded redirect model and sanitized decisions. Strict bounded JSON input. DNS and peer observations are caller-provided synthetic data; no resolution, actual dial, TLS validation or browser egress enforcement. Network remains disabled; no SSRF/rebinding security claim for live transport. Registry reference https://www.iana.org/assignments/iana-ipv4-special-registry.
+
+## Restricted HTTPS transport foundation
+Internal-only fetch shares DestinationGuard pin screening; explicit resolver contract, numeric TCP4 port 443, actual peer verification, hostname-bound TLS 1.2+, system trust roots, no proxy/fallback/automatic redirect/reuse, same-origin exact redirect checks, bounded UTF-8 plain text only. Test-owned loopback TLS tests invoke lower-level helper; public policy rejects loopback. No live public DNS or external egress qualification, public fetch API or browser network activation.
