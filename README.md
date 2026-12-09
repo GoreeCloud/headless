@@ -209,3 +209,29 @@ npm run test:library-console
 ```
 
 The live test uses separate temporary state, starts an isolated-only service and console, saves synthetic definitions, restarts both, executes the saved workflow, compares a fresh PNG, and verifies deliberate removal. It does not modify the normal library.
+
+
+## Scheduled ChangeSense (foreground developer preview)
+
+Configure one isolated Chromium baseline monitor per owner-local state directory. This pins the saved baseline record digest; it cannot silently adopt another reference. A configured monitor is inert until explicitly invoked. No startup service, OS timer, remote endpoint or automatic delivery is installed.
+
+```sh
+./bin/gc-headless monitor configure chromium-reference 300 0
+./bin/gc-headless monitor status
+./bin/gc-headless monitor once
+./bin/gc-headless monitor run
+./bin/gc-headless monitor pause
+./bin/gc-headless monitor resume
+./bin/gc-headless monitor events headless
+npm run test:monitor
+```
+
+Intervals are 60–86400 seconds; threshold 0–10000 basis points. State resides in ~/.local/state/gc-headless-monitor (or the same absolute XDG_STATE_HOME used by the library/recovery gate). One configured monitor per state directory, exclusive per-check lock, 0700 directory and 0600 verified state, SHA-256 integrity envelope, private synced atomic state replacement and readback. Last 32 observations retained. A due attempt is durably recorded before worker launch; missed intervals are not replayed. A failed check stops the foreground runner; failures do not close a change episode. Ctrl+C stops the owned foreground process. Pause persists and prevents a new check; a sleeping runner observes it when it wakes. Pause while a check holds the lock fails busy. Resume schedules the next check one interval later; explicitly run again to resume foreground execution if stopped. No schedule editing/removal command in this preview. State must not be manually modified to bypass recovery. Existing library, worker lock and recovery journal remain mandatory. No actual host reboot/power-loss qualification.
+
+A change episode emits one stable change event, then suppresses repeated changes until a passing check emits recovery. A later change emits a new event. Failed checks are retained without a false recovery. Event export contains only generic title/message, event type, stable idempotency key and selected topic; no baseline name, path, image, semantic content or device identity. Events are retained only as long as their history entries (32); no durable delivery outbox. An authorized owner may explicitly publish a retained event to a separately provisioned local GoreeCloud Notify development service:
+
+```sh
+./bin/gc-headless monitor publish EVENT_KEY TOPIC /private/publisher-token
+```
+
+This is a state-changing notification operation, not a test. Use an existing scoped publisher credential for the exact topic, stored in a regular owner-private 0600 single-link file containing a 64-character hex token; never paste the token into command text. The adapter targets only http://127.0.0.1:17871/api/v1/notifications, disables proxy and redirect use, uses the event key as Idempotency-Key and checks the 200/201 receipt against the payload. No automatic retries, no delivery or human-read guarantee. If acceptance is uncertain, investigate with the same topic, credential and key; Notify retention/idempotency expiry still applies. Actual Notify service integration is not live-qualified: source contract reviewed and synthetic receiver tests passed. No actual notifications sent. No automatic scheduling or delivery through GoreeCloud Automations, Mesh or Notify yet.
