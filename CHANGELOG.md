@@ -33,3 +33,4 @@
 - SessionVault portable revocation anchors, optional anchor-guarded execution and authenticated bounded lifecycle evidence.
 - RenderFlow structured local document rendering to bounded PNG/PDF through verified isolated Chromium.
 - RenderFlow Studio paired document editor, built-in starter templates, asynchronous isolated API and typed SDK, verified downloads and fixture-only baseline exclusions.
+- DestinationGuard offline deny-by-default URL, address, redirect and connection-pin policy evaluator with adversarial tests.

@@ -71,3 +71,6 @@ Explicit native JSON-only text input, exact fields, bounded UTF-8 and independen
 
 ## RenderFlow Studio
 Existing owner-paired local API and origin/authentication rules, strict bounded structured text input at both boundaries, isolated-only document worker, shared admission/recovery/cancel gate, input/DOM/artifact receipt. No draft persistence or document text in job metadata; artifact memory retention is lazy TTL, not secure memory erasure. Downloads unencrypted. Server and UI exclude document jobs from fixture baseline/visual tools. No URL or active content expansion, production activation or general egress qualification.
+
+## DestinationGuard offline model
+Exact canonical HTTPS URL allowlist; conservative public IPv4-only screening, all-answer rejection, deterministic pin comparison, same-origin bounded redirect model and sanitized decisions. Strict bounded JSON input. DNS and peer observations are caller-provided synthetic data; no resolution, actual dial, TLS validation or browser egress enforcement. Network remains disabled; no SSRF/rebinding security claim for live transport. Registry reference https://www.iana.org/assignments/iana-ipv4-special-registry.

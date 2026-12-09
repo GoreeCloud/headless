@@ -425,3 +425,16 @@ POST /v1/documents/png or /v1/documents/pdf accepts the same strict v1 document 
 npm run build:console
 npm run test:render-studio
 ```
+
+
+## DestinationGuard (offline policy simulation)
+
+```sh
+./bin/gc-headless destination evaluate examples/destination/policy.json examples/destination/scenario.json
+npm run test:destination
+go test ./internal/destination
+```
+
+The evaluator consumes two explicit local regular JSON files, each at most 16 KiB, no final symlink, duplicate/noncanonical/unknown fields, trailing values or excessive nesting. Policy version 1 contains up to 16 exact canonical HTTPS URLs; empty list denies all. URLs require lowercase ASCII DNS names with an alphabetic TLD and explicit absolute path. No wildcard, IP literal, IDN, explicit port, query, fragment, userinfo, percent escape, dot segment, repeated slash or reserved local suffix. Paths use a deliberately narrow unreserved ASCII alphabet. Scenario version 1 supplies one to four hops (initial destination plus at most three redirects), each with an explicit URL, one to eight distinct canonical IPv4 answers and a synthetic observed peer. Every destination must exactly match the allowlist, every redirect stays on the initial hostname, and repeated URLs are denied. All DNS answers must pass conservative exclusions; the numerically smallest permitted answer is the deterministic connection pin. The supplied peer must match that pin. IPv6, IPv4-mapped IPv6 and all special-use blocks listed in the implementation are denied, including globally reachable special-purpose anycast ranges. Reference: https://www.iana.org/assignments/iana-ipv4-special-registry (registry last updated 2025-10-09; reviewed 2026-12-08). The list is conservative and static, not a proof of routability or ownership.
+
+Output is a sanitized decision, reason code, checked hop count and networkEnabled=false. Successful simulation returns zero; denied policy returns nonzero with a decision; malformed input returns nonzero. Example IP addresses and peer observations are synthetic, not actual DNS results or connections. The package deliberately has no resolver, socket dialer, HTTP client, browser proxy or network permission change. This is a policy-model qualification, NOT actual SSRF or DNS-rebinding protection. Future transport must resolve via a qualified resolver, pin the actual connection to the validated address, verify actual peer, enforce TLS hostname/certificate validation, validate each redirect and subresource, disable environment proxy/fallback, enforce independent egress and cover time/byte/concurrency quotas. No real network traffic, remote API, production activation or arbitrary navigation.
