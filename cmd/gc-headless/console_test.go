@@ -94,3 +94,10 @@ func (f *fakeConsole) Library(_ context.Context) ([]local.LibraryInfo, error) {
 func (f *fakeConsole) LibraryAction(_ context.Context, q local.LibraryRequest) (local.LibraryResult, error) {
 	return local.LibraryResult{}, nil
 }
+
+func (f *fakeConsole) Schedules(_ context.Context) ([]local.Schedule, error) {
+	return []local.Schedule{}, nil
+}
+func (f *fakeConsole) ScheduleAction(_ context.Context, q local.ScheduleRequest) (local.ScheduleState, error) {
+	return local.ScheduleState{}, nil
+}
