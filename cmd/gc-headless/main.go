@@ -24,6 +24,7 @@ const maxOutput = 4 << 20
 const maxTimeout = 45 * time.Second
 
 type result struct {
+	Document        *documentReceipt     `json:"document,omitempty"`
 	FixtureState    *fixtureStateReceipt `json:"fixtureState,omitempty"`
 	Preferences     *preferenceReceipt   `json:"preferences,omitempty"`
 	Semantic        *semanticReceipt     `json:"semantic,omitempty"`
@@ -83,6 +84,7 @@ func (l *limited) Write(p []byte) (int, error) {
 }
 
 type options struct {
+	document                     *renderDocument
 	stateMode                    string
 	preferences                  *sessionProfile
 	isolated                     bool
@@ -136,6 +138,12 @@ func parse(args []string) (options, error) {
 	return o, nil
 }
 func worker(parent context.Context, o options) (r result, err error) {
+	if o.mode == "document" && (!o.isolated || o.engine != "chromium" || o.document == nil || !validDocument(*o.document) || (o.format != "png" && o.format != "pdf") || o.preferences != nil || o.stateMode != "") {
+		return r, errors.New("invalid document scope")
+	}
+	if o.mode != "document" && o.document != nil {
+		return r, errors.New("unexpected document input")
+	}
 	if o.stateMode != "" && (o.preferences == nil || !o.isolated || ((o.stateMode != "capture" || o.preferences.Version != 1) && (o.stateMode != "restore" || o.preferences.Version != 2))) {
 		return r, errors.New("invalid fixture-state execution scope")
 	}
@@ -229,6 +237,15 @@ func worker(parent context.Context, o options) (r result, err error) {
 	if e := json.Unmarshal(stdout.b.Bytes(), &r); e != nil {
 		return r, fmt.Errorf("invalid worker response: %w", e)
 	}
+	if o.mode == "document" {
+		if r.Engine != o.engine || r.Playwright != "1.65.2" || r.Scope != "structured-document-only" || r.Format != o.format || r.State != "rendered" || r.BrowserVersion == "" || r.Document == nil || !validIsolation(r.Isolation) || r.Preferences != nil || r.FixtureState != nil || r.Semantic != nil || r.Artifact == "" {
+			return r, errors.New("document outcome not verified")
+		}
+		return r, nil
+	}
+	if r.Document != nil {
+		return r, errors.New("unexpected document receipt")
+	}
 	if r.Engine != o.engine || r.Playwright != "1.65.2" || r.Scope != "fixed-fixture-only" {
 		return r, errors.New("unexpected worker identity or scope")
 	}
@@ -289,6 +306,9 @@ func saveArtifact(path, format, encoded string) (int, string, error) {
 	return len(raw), hex.EncodeToString(digest[:]), nil
 }
 func run(ctx context.Context, args []string, out io.Writer) error {
+	if len(args) > 0 && args[0] == "document" {
+		return documentRun(ctx, args[1:], out)
+	}
 	if len(args) > 0 && args[0] == "session" {
 		if len(args) > 1 && (args[1] == "rotate" || args[1] == "checkpoint") {
 			return sessionDerive(ctx, args[1], args[2:], out)
