@@ -19,6 +19,7 @@ import (
 )
 
 type consoleAPI interface {
+	Sessions(context.Context) ([]local.SessionInfo, error)
 	Schedules(context.Context) ([]local.Schedule, error)
 	ScheduleAction(context.Context, local.ScheduleRequest) (local.ScheduleState, error)
 	Library(context.Context) ([]local.LibraryInfo, error)
@@ -105,6 +106,14 @@ func consoleHandler(c consoleAPI, host, token string, assets map[string][]byte) 
 			return
 		}
 		reply(w, 202, v)
+	})
+	api.HandleFunc("GET /console/sessions", func(w http.ResponseWriter, r *http.Request) {
+		v, e := c.Sessions(r.Context())
+		if e != nil {
+			reject(w, 409, "session_inventory_unavailable")
+			return
+		}
+		reply(w, 200, v)
 	})
 	api.HandleFunc("GET /console/schedules", func(w http.ResponseWriter, r *http.Request) {
 		v, e := c.Schedules(r.Context())

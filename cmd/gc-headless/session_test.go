@@ -131,3 +131,32 @@ func TestFixtureStateReceipt(t *testing.T) {
 		t.Fatal("v1 state accepted")
 	}
 }
+
+func TestSessionExpiration(t *testing.T) {
+	key := bytes.Repeat([]byte{7}, 32)
+	p := sessionProfile{Version: 1, Engine: "chromium", Theme: "dark", Locale: "en-US"}
+	expiry := time.Now().UTC().Add(time.Minute)
+	v, e := sealSessionExpiring("test", p, key, &expiry)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if _, e = unsealSession(v, key); e != nil {
+		t.Fatal(e)
+	}
+	if d, e := sessionExecutionBudget(v, expiry.Add(-time.Second)); e != nil || d != time.Second {
+		t.Fatal(d, e)
+	}
+	if _, e = sessionExecutionBudget(v, expiry); e == nil {
+		t.Fatal("expired execution accepted")
+	}
+	for _, mutate := range []func(*sessionEnvelope){func(x *sessionEnvelope) { x.ExpiresAt = nil }, func(x *sessionEnvelope) { x.ExpiresAt = nil; x.Format = vaultFormat }, func(x *sessionEnvelope) { n := expiry.Add(time.Hour); x.ExpiresAt = &n }} {
+		changed := v
+		mutate(&changed)
+		if _, e = unsealSession(changed, key); e == nil {
+			t.Fatal("expiration tampering accepted")
+		}
+	}
+	if _, e = unsealSession(v, key); e != nil {
+		t.Fatal("recovery refused")
+	}
+}

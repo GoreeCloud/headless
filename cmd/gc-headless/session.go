@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -21,12 +22,14 @@ import (
 const vaultLimit = 16
 const vaultMax = 1 << 20
 const vaultFormat = "gc-headless-session-v1"
+const expiringVaultFormat = "gc-headless-session-v2"
 
 type sessionEnvelope struct {
-	Format     string    `json:"format"`
-	Name       string    `json:"name"`
-	Created    time.Time `json:"created"`
-	Ciphertext []byte    `json:"ciphertext"`
+	ExpiresAt  *time.Time `json:"expiresAt,omitempty"`
+	Format     string     `json:"format"`
+	Name       string     `json:"name"`
+	Created    time.Time  `json:"created"`
+	Ciphertext []byte     `json:"ciphertext"`
 }
 
 // The first version stores only fixture preferences, not browser cookies or credentials.
@@ -38,9 +41,10 @@ type sessionProfile struct {
 	Locale       string `json:"locale"`
 }
 type sessionMeta struct {
-	Name    string    `json:"name"`
-	Created time.Time `json:"created"`
-	SHA256  string    `json:"sha256"`
+	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
+	Name      string     `json:"name"`
+	Created   time.Time  `json:"created"`
+	SHA256    string     `json:"sha256"`
 }
 type sessionStore struct {
 	dir  string
@@ -109,14 +113,27 @@ func sessionAEAD(key []byte) (cipher.AEAD, error) {
 }
 func sessionAAD(v sessionEnvelope) []byte {
 	// The authenticated context binds format, name and creation time, not just ciphertext.
-	b, _ := json.Marshal([]string{v.Format, v.Name, v.Created.UTC().Format(time.RFC3339Nano)})
+	fields := []string{v.Format, v.Name, v.Created.UTC().Format(time.RFC3339Nano)}
+	if v.ExpiresAt != nil {
+		fields = append(fields, v.ExpiresAt.UTC().Format(time.RFC3339Nano))
+	}
+	b, _ := json.Marshal(fields)
 	return b
 }
 func validSessionProfile(v sessionProfile) bool {
 	return ((v.Version == 1 && v.FixtureState == "") || (v.Version == 2 && v.FixtureState == "verified")) && v.Engine == "chromium" && (v.Theme == "light" || v.Theme == "dark" || v.Theme == "system") && (v.Locale == "en-US" || v.Locale == "en-GB")
 }
 func sealSession(name string, p sessionProfile, key []byte) (sessionEnvelope, error) {
-	v := sessionEnvelope{Format: vaultFormat, Name: name, Created: time.Now().UTC()}
+	return sealSessionExpiring(name, p, key, nil)
+}
+func sealSessionExpiring(name string, p sessionProfile, key []byte, expires *time.Time) (sessionEnvelope, error) {
+	v := sessionEnvelope{Format: vaultFormat, Name: name, Created: time.Now().UTC(), ExpiresAt: expires}
+	if expires != nil {
+		v.Format = expiringVaultFormat
+	}
+	if !validSessionEnvelopePolicy(v) {
+		return v, errors.New("invalid session expiration")
+	}
 	if !stepID.MatchString(name) || !validSessionProfile(p) {
 		return v, errors.New("invalid session preferences")
 	}
@@ -132,9 +149,28 @@ func sealSession(name string, p sessionProfile, key []byte) (sessionEnvelope, er
 	v.Ciphertext = a.Seal(nil, nil, raw, sessionAAD(v))
 	return v, nil
 }
+func validSessionEnvelopePolicy(v sessionEnvelope) bool {
+	if v.Format == vaultFormat {
+		return v.ExpiresAt == nil
+	}
+	return v.Format == expiringVaultFormat && v.ExpiresAt != nil && v.ExpiresAt.After(v.Created) && v.ExpiresAt.Sub(v.Created) <= 365*24*time.Hour
+}
+func sessionExecutionBudget(v sessionEnvelope, now time.Time) (time.Duration, error) {
+	if v.ExpiresAt == nil {
+		return maxTimeout, nil
+	}
+	remaining := v.ExpiresAt.Sub(now)
+	if remaining < 250*time.Millisecond {
+		return 0, errors.New("session expired or insufficient remaining lifetime")
+	}
+	if remaining > maxTimeout {
+		remaining = maxTimeout
+	}
+	return remaining, nil
+}
 func unsealSession(v sessionEnvelope, key []byte) (sessionProfile, error) {
 	var p sessionProfile
-	if v.Format != vaultFormat || !stepID.MatchString(v.Name) || v.Created.IsZero() || len(v.Ciphertext) < 28 || len(v.Ciphertext) > vaultMax {
+	if !validSessionEnvelopePolicy(v) || !stepID.MatchString(v.Name) || v.Created.IsZero() || len(v.Ciphertext) < 28 || len(v.Ciphertext) > vaultMax {
 		return p, errors.New("invalid encrypted session record")
 	}
 	a, e := sessionAEAD(key)
@@ -162,7 +198,7 @@ func readSessionEnvelope(path, name string) (sessionEnvelope, string, error) {
 	}
 	defer f.Close()
 	raw, e := io.ReadAll(io.LimitReader(f, vaultMax+1))
-	if e != nil || len(raw) > vaultMax || strictLibraryJSON(raw, &v) != nil || v.Format != vaultFormat || v.Name != name || v.Created.IsZero() || len(v.Ciphertext) < 28 || len(v.Ciphertext) > vaultMax {
+	if e != nil || len(raw) > vaultMax || strictLibraryJSON(raw, &v) != nil || !validSessionEnvelopePolicy(v) || v.Name != name || v.Created.IsZero() || len(v.Ciphertext) < 28 || len(v.Ciphertext) > vaultMax {
 		return v, "", errors.New("invalid encrypted session record")
 	}
 	return v, libraryDigest(raw), nil
@@ -215,13 +251,13 @@ func (s *sessionStore) list() ([]sessionMeta, error) {
 		if e != nil {
 			return nil, e
 		}
-		rows = append(rows, sessionMeta{Name: name, Created: v.Created, SHA256: d})
+		rows = append(rows, sessionMeta{ExpiresAt: v.ExpiresAt, Name: name, Created: v.Created, SHA256: d})
 	}
 	sort.Slice(rows, func(i, j int) bool { return rows[i].Name < rows[j].Name })
 	return rows, nil
 }
 func sessionRun(args []string, out io.Writer) error {
-	usage := errors.New("usage: gc-headless session keygen KEY_FILE | list | save NAME THEME LOCALE KEY_FILE | verify NAME KEY_FILE | remove NAME SHA256 KEY_FILE | export NAME KEY_FILE DESTINATION | import NAME KEY_FILE SOURCE")
+	usage := errors.New("usage: gc-headless session keygen KEY_FILE | list | save NAME THEME LOCALE KEY_FILE [TTL_SECONDS] | verify NAME KEY_FILE | remove NAME SHA256 KEY_FILE | export NAME KEY_FILE DESTINATION | import NAME KEY_FILE SOURCE")
 	if len(args) == 0 {
 		return usage
 	}
@@ -274,7 +310,7 @@ func sessionRun(args []string, out io.Writer) error {
 		}
 		return enc.Encode(rows)
 	case "save":
-		if len(args) != 5 || !stepID.MatchString(args[1]) {
+		if (len(args) != 5 && len(args) != 6) || !stepID.MatchString(args[1]) {
 			return usage
 		}
 		rows, e := s.list()
@@ -289,7 +325,16 @@ func sessionRun(args []string, out io.Writer) error {
 			return e
 		}
 		defer clear(key)
-		v, e := sealSession(args[1], sessionProfile{Version: 1, Engine: "chromium", Theme: args[2], Locale: args[3]}, key)
+		var expires *time.Time
+		if len(args) == 6 {
+			ttl, err := strconv.Atoi(args[5])
+			if err != nil || ttl < 60 || ttl > 31536000 {
+				return errors.New("lifetime must be 60–31536000 seconds")
+			}
+			t := time.Now().UTC().Add(time.Duration(ttl) * time.Second)
+			expires = &t
+		}
+		v, e := sealSessionExpiring(args[1], sessionProfile{Version: 1, Engine: "chromium", Theme: args[2], Locale: args[3]}, key, expires)
 		if e != nil {
 			return e
 		}
@@ -310,7 +355,7 @@ func sessionRun(args []string, out io.Writer) error {
 		if _, e = unsealSession(actual, key); e != nil || d != libraryDigest(raw) {
 			return errors.New("encrypted record readback failed")
 		}
-		return enc.Encode(sessionMeta{Name: v.Name, Created: v.Created, SHA256: d})
+		return enc.Encode(sessionMeta{ExpiresAt: v.ExpiresAt, Name: v.Name, Created: v.Created, SHA256: d})
 	case "export", "import":
 		if len(args) != 4 || !stepID.MatchString(args[1]) || !filepath.IsAbs(args[3]) {
 			return usage
@@ -366,7 +411,7 @@ func sessionRun(args []string, out io.Writer) error {
 		if _, e = unsealSession(actual, key); e != nil || d != libraryDigest(raw) {
 			return errors.New("encrypted copy readback failed")
 		}
-		return enc.Encode(sessionMeta{Name: v.Name, Created: v.Created, SHA256: d})
+		return enc.Encode(sessionMeta{ExpiresAt: v.ExpiresAt, Name: v.Name, Created: v.Created, SHA256: d})
 	case "verify", "remove":
 		if args[0] == "verify" && len(args) != 3 || args[0] == "remove" && len(args) != 4 {
 			return usage
@@ -438,13 +483,20 @@ func sessionFixture(ctx context.Context, args []string, out io.Writer) error {
 	if e != nil {
 		return e
 	}
+	budget, e := sessionExecutionBudget(v, time.Now())
+	if e != nil {
+		return e
+	}
 	mode := ""
 	if p.Version == 2 {
 		mode = "restore"
 	}
-	r, e := worker(ctx, options{mode: "fixture", engine: "chromium", format: "json", isolated: true, timeout: maxTimeout, preferences: &p, stateMode: mode})
+	r, e := worker(ctx, options{mode: "fixture", engine: "chromium", format: "json", isolated: true, timeout: budget, preferences: &p, stateMode: mode})
 	if e != nil {
 		return errors.New("isolated session fixture failed: " + safeSessionFailure(e))
+	}
+	if _, e = sessionExecutionBudget(v, time.Now()); e != nil {
+		return e
 	}
 	return json.NewEncoder(out).Encode(struct {
 		RecordSHA256 string `json:"recordSha256"`

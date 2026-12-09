@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"time"
 )
 
 type fixtureStateReceipt struct {
@@ -26,7 +27,7 @@ func validFixtureStateReceipt(mode string, r *fixtureStateReceipt) bool {
 		return false
 	}
 }
-func (s *sessionStore) saveDerived(name string, p sessionProfile, key []byte) (sessionMeta, error) {
+func (s *sessionStore) saveDerived(name string, p sessionProfile, key []byte, expires *time.Time) (sessionMeta, error) {
 	var m sessionMeta
 	rows, e := s.list()
 	if e != nil {
@@ -40,7 +41,7 @@ func (s *sessionStore) saveDerived(name string, p sessionProfile, key []byte) (s
 			return m, errors.New("destination already exists")
 		}
 	}
-	v, e := sealSession(name, p, key)
+	v, e := sealSessionExpiring(name, p, key, expires)
 	if e != nil {
 		return m, e
 	}
@@ -62,7 +63,7 @@ func (s *sessionStore) saveDerived(name string, p sessionProfile, key []byte) (s
 	if e != nil || check != p || d != libraryDigest(raw) {
 		return m, errors.New("derived record readback failed")
 	}
-	return sessionMeta{Name: name, Created: v.Created, SHA256: d}, nil
+	return sessionMeta{ExpiresAt: v.ExpiresAt, Name: name, Created: v.Created, SHA256: d}, nil
 }
 func sessionDerive(ctx context.Context, action string, args []string, out io.Writer) error {
 	if (action == "rotate" && len(args) != 5) || (action == "checkpoint" && len(args) != 4) || !stepID.MatchString(args[0]) || !stepID.MatchString(args[2]) || args[0] == args[2] {
@@ -101,6 +102,10 @@ func sessionDerive(ctx context.Context, action string, args []string, out io.Wri
 	if e != nil {
 		return e
 	}
+	budget, e := sessionExecutionBudget(v, time.Now())
+	if e != nil {
+		return e
+	}
 	destinationKey := key
 	if action == "rotate" {
 		destinationKey, e = readSessionKey(args[4])
@@ -115,7 +120,7 @@ func sessionDerive(ctx context.Context, action string, args []string, out io.Wri
 		if p.Version != 1 {
 			return errors.New("checkpoint requires an original preference-only record")
 		}
-		r, e := worker(ctx, options{mode: "fixture", engine: "chromium", format: "json", isolated: true, timeout: maxTimeout, preferences: &p, stateMode: "capture"})
+		r, e := worker(ctx, options{mode: "fixture", engine: "chromium", format: "json", isolated: true, timeout: budget, preferences: &p, stateMode: "capture"})
 		if e != nil {
 			return errors.New("checkpoint failed: " + safeSessionFailure(e))
 		}
@@ -125,7 +130,10 @@ func sessionDerive(ctx context.Context, action string, args []string, out io.Wri
 		p.Version = 2
 		p.FixtureState = "verified"
 	}
-	m, e := s.saveDerived(args[2], p, destinationKey)
+	if _, e = sessionExecutionBudget(v, time.Now()); e != nil {
+		return e
+	}
+	m, e := s.saveDerived(args[2], p, destinationKey, v.ExpiresAt)
 	if e != nil {
 		return e
 	}
