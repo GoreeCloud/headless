@@ -141,6 +141,9 @@ func isolatedCommand(ctx context.Context, o options, scratch, unit string) (*exe
 		"--property=MemoryMax=768M", "--property=TasksMax=128", "--property=CPUQuota=100%", "--property=NoNewPrivileges=yes", "--property=KillMode=control-group", "--property=TimeoutStopSec=5s", "--property=RuntimeMaxSec=45s",
 		"/usr/bin/env", "-i", "PATH=/usr/bin:/bin", "TMPDIR=" + scratch, "HOME=" + filepath.Join(scratch, "home"), "PLAYWRIGHT_BROWSERS_PATH=" + filepath.Join(base, "browsers"), "LANG=C.UTF-8",
 		filepath.Join(base, "node"), filepath.Join(base, "app", "workers", "isolated.cjs"), parent, home, cwd, o.mode, o.engine, o.format}
+	if o.preferences != nil {
+		args = append(args, o.preferences.Theme, o.preferences.Locale)
+	}
 	cmd := exec.CommandContext(ctx, "/usr/bin/systemd-run", args...)
 	stop := func() error {
 		c, cancel := context.WithTimeout(context.Background(), 8*time.Second)

@@ -42,7 +42,11 @@ function inspect(parentNet,hostHome,hostCheckout){
 }
 async function main(){
  const [parentNet,hostHome,hostCheckout,...args]=process.argv.slice(2);
- const options=validate(args);
+ const options=validate(args.slice(0,3));
+ if(args.length!==3){
+  if(args.length!==5||options.format!=='json'||!['light','dark','system'].includes(args[3])||!['en-US','en-GB'].includes(args[4]))throw Error('Invalid isolated preference arguments');
+  options.preferences={theme:args[3],locale:args[4]};
+ }
  if(options.mode!=='fixture'||options.engine!=='chromium')throw Error('isolated preview supports Chromium fixtures only');
  const isolation=inspect(parentNet,hostHome,hostCheckout);
  const result=await execute(options);
