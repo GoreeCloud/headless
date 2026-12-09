@@ -11,8 +11,9 @@ export default function SessionPanel({call}){
  {rows.length===0?<p>No encrypted records.</p>:<div className="library-records">{rows.map(r=><article key={r.name}><strong>{r.name}</strong>
  <p>Created: {new Date(r.created).toLocaleString()}</p>
  <p>{r.expiresAt?(Date.parse(r.expiresAt)<=Date.now()?'Declared expiration elapsed':'Declared expiration: '+new Date(r.expiresAt).toLocaleString()):'No declared expiration (legacy or unlimited)'}</p>
+ {r.revokedAt&&<p>Locally revoked · {new Date(r.revokedAt).toLocaleString()} (unverified receipt)</p>}
  <details><summary>Record digest</summary><p><code>{r.sha256}</code></p></details>
  </article>)}</div>}
- <p>Use the native SessionVault commands to authenticate, run, checkpoint, rotate, back up or remove records. No key, decrypted preferences, browser state or ciphertext is sent to this panel.</p>
+ <p>Use the native SessionVault commands to authenticate, run, checkpoint, rotate, revoke, back up or remove records. No key, decrypted preferences, browser state or ciphertext is sent to this panel.</p>
  </>}</section>
 }

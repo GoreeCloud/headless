@@ -415,6 +415,7 @@ func (c *Client) ScheduleAction(ctx context.Context, q ScheduleRequest) (Schedul
 
 // Session inventory contains only unverified visible envelope metadata.
 type SessionInfo struct {
+	RevokedAt *time.Time `json:"revokedAt,omitempty"`
 	Name      string     `json:"name"`
 	Created   time.Time  `json:"created"`
 	SHA256    string     `json:"sha256"`
