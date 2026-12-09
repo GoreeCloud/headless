@@ -143,6 +143,9 @@ func isolatedCommand(ctx context.Context, o options, scratch, unit string) (*exe
 		filepath.Join(base, "node"), filepath.Join(base, "app", "workers", "isolated.cjs"), parent, home, cwd, o.mode, o.engine, o.format}
 	if o.preferences != nil {
 		args = append(args, o.preferences.Theme, o.preferences.Locale)
+		if o.stateMode != "" {
+			args = append(args, o.stateMode)
+		}
 	}
 	cmd := exec.CommandContext(ctx, "/usr/bin/systemd-run", args...)
 	stop := func() error {

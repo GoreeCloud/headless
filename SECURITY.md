@@ -50,3 +50,6 @@ Explicit owner-local CLI only, bounded immutable preferences, AES-256-GCM random
 
 ## SessionVault preference execution
 Native explicit authenticated run passes only two bounded non-secret preference enums to isolated Chromium fixed fixtures. No encryption key/path, profile name, encrypted record, cookie or login data crosses that worker argument boundary. Independent actual locale/media-query receipt, ordinary fixture receipt exclusion, existing masked-home and worker recovery gate. No browser persistent state, key-provider connection or automatic execution. Preference enums and authorized receipt are visible; no full process-memory protection claim.
+
+## SessionVault controlled lifecycle
+Explicit digest-bound checkpoint from v1 preference-only record produces v2 encrypted enum for one fixed non-secret synthetic browser marker on reserved .invalid origin; no navigation, arbitrary cookie/storage input or real credentials. Actual browser context observation before/after, host-verified receipt, existing isolation and recovery. Rotation creates separately named immutable record with distinct key and fresh nonce, validates readback, preserves old record/key, no automatic retirement or global revocation. Existing 16-record capacity and same-UID/trusted-parent assumptions. No production custody or actual authenticated session restoration.
