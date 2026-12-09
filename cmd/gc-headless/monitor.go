@@ -19,6 +19,7 @@ const monitorHistoryLimit = 32
 const monitorMaxBytes = 128 << 10
 
 type monitorCheck struct {
+	Queued          bool           `json:"queued,omitempty"`
 	At              time.Time      `json:"at"`
 	Status          string         `json:"status"`
 	Visual          *visualReceipt `json:"visual,omitempty"`
@@ -27,15 +28,17 @@ type monitorCheck struct {
 	Event           string         `json:"event,omitempty"`
 }
 type monitorState struct {
-	Paused          bool           `json:"paused"`
-	Version         int            `json:"version"`
-	Baseline        string         `json:"baseline"`
-	BaselineSHA256  string         `json:"baselineSha256"`
-	IntervalSeconds int            `json:"intervalSeconds"`
-	MaxChangedBps   int            `json:"maxChangedBps"`
-	NextDue         time.Time      `json:"nextDue"`
-	Episode         bool           `json:"episode"`
-	History         []monitorCheck `json:"history"`
+	Outbox          []pendingEvent  `json:"outbox,omitempty"`
+	Accepted        []acceptedEvent `json:"accepted,omitempty"`
+	Paused          bool            `json:"paused"`
+	Version         int             `json:"version"`
+	Baseline        string          `json:"baseline"`
+	BaselineSHA256  string          `json:"baselineSha256"`
+	IntervalSeconds int             `json:"intervalSeconds"`
+	MaxChangedBps   int             `json:"maxChangedBps"`
+	NextDue         time.Time       `json:"nextDue"`
+	Episode         bool            `json:"episode"`
+	History         []monitorCheck  `json:"history"`
 }
 type monitorStore struct {
 	dir  string
@@ -90,6 +93,9 @@ func (s *monitorStore) path() string {
 	return filepath.Join(s.dir, "schedule-"+s.name+".json")
 }
 func validMonitor(v monitorState) bool {
+	if !validOutbox(v) {
+		return false
+	}
 	if v.Version != 1 || !validLibraryKey("baseline", v.Baseline) || len(v.BaselineSHA256) != 64 || v.IntervalSeconds < 60 || v.IntervalSeconds > 86400 || v.MaxChangedBps < 0 || v.MaxChangedBps > 10000 || v.NextDue.IsZero() || len(v.History) > monitorHistoryLimit {
 		return false
 	}
@@ -227,7 +233,11 @@ func (v *monitorState) finish(status string, visual *visualReceipt, semantic boo
 		if e != nil {
 			return e
 		}
+		if len(v.Outbox) >= outboxLimit {
+			return errors.New("notification outbox full")
+		}
 		r.EventID = id
+		r.Queued = true
 		if status == "changed" {
 			r.Event = "changed"
 			v.Episode = true
@@ -235,6 +245,7 @@ func (v *monitorState) finish(status string, visual *visualReceipt, semantic boo
 			r.Event = "recovered"
 			v.Episode = false
 		}
+		v.Outbox = append(v.Outbox, pendingEvent{ID: id, Event: r.Event})
 	}
 	return nil
 }
@@ -268,6 +279,9 @@ func monitorTickNamed(ctx context.Context, now time.Time, out io.Writer, name st
 	}
 	if now.Before(v.NextDue) {
 		return v.NextDue, json.NewEncoder(out).Encode(map[string]any{"status": "not_due", "nextDue": v.NextDue})
+	}
+	if len(v.Outbox) >= outboxLimit {
+		return time.Time{}, errors.New("notification outbox full; explicit delivery required")
 	}
 	if e = recoveryPreflight(); e != nil {
 		return time.Time{}, e
@@ -312,6 +326,9 @@ func monitorTickNamed(ctx context.Context, now time.Time, out io.Writer, name st
 	return v.NextDue, runErr
 }
 func monitorRun(ctx context.Context, args []string, out io.Writer) error {
+	if len(args) > 0 && args[0] == "dispatch" {
+		return dispatchRun(ctx, args[1:], out)
+	}
 	if len(args) > 0 && args[0] == "list" {
 		if len(args) != 1 {
 			return errors.New("usage: monitor list")
@@ -388,6 +405,9 @@ func monitorRunNamed(ctx context.Context, args []string, out io.Writer, name str
 	usage := errors.New("usage: gc-headless monitor configure BASELINE INTERVAL_SECONDS MAX_CHANGED_BPS | interval SECONDS | status | pause | resume | once | run | events TOPIC | publish EVENT_KEY TOPIC TOKEN_FILE")
 	if len(args) == 0 {
 		return usage
+	}
+	if args[0] == "outbox" {
+		return monitorOutbox(name, args[1:], out)
 	}
 	if args[0] == "publish" {
 		return monitorPublishNamed(ctx, args[1:], out, name)

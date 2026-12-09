@@ -28,7 +28,8 @@
     "test:library-console": "node workers/verify-library-console.cjs",
     "test:monitor": "node workers/verify-monitor.cjs",
     "test:monitor-interval": "node workers/verify-monitor-interval.cjs",
-    "test:schedules": "node workers/verify-schedules.cjs"
+    "test:schedules": "node workers/verify-schedules.cjs",
+    "test:dispatch": "node workers/verify-dispatch.cjs"
   },
   "dependencies": {
     "playwright-core": "1.65.2",
