@@ -38,3 +38,6 @@ Explicit configuration pins isolated baseline digest, interval 60–86400 second
 
 ## Named ChangeSense schedules
 Up to eight named schedules plus the legacy default; independent bounded state and histories with one shared exclusive monitor lock, existing library and recovery gates. Named authenticated management accepts bounded strict JSON and configure/pause/resume/interval only, no execution or publisher credentials. Interval changes require pause. No schedule overwrite or automatic background orchestration. Live repeat interval and graphical management verified in temporary test state. Durable event outbox and live Notify qualification remain open.
+
+## Dispatcher and durable event outbox
+Explicit foreground dispatch revalidates due schedules under existing locks and stops on error. New events atomically committed with check state, 64 pending per schedule, fail closed at capacity; topic pinned before explicit fixed-loopback publication. Verified acceptance records cursor and retires pending event, uncertainty retains pending state. No automatic retry or credential storage; legacy history events not automatically replayed. No real Notify listener qualified or production activation.

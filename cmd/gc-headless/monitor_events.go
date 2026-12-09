@@ -112,21 +112,19 @@ func monitorPublishNamed(ctx context.Context, args []string, out io.Writer, name
 	if e != nil {
 		return e
 	}
+	defer s.close()
 	v, e := s.read()
-	s.close()
 	if e != nil {
 		return e
 	}
-	var event *monitorEvent
-	for _, r := range monitorEvents(v, args[1]) {
-		if r.ID == args[0] {
-			copy := r
-			event = &copy
+	// Legacy history-only events remain explicitly publishable; new events use the durable outbox.
+	var legacy *monitorEvent
+	for _, r := range v.History {
+		if !r.Queued && "headless-"+r.EventID == args[0] {
+			legacyEvent := monitorEvents(monitorState{History: []monitorCheck{r}}, args[1])[0]
+			legacy = &legacyEvent
 			break
 		}
-	}
-	if event == nil {
-		return errors.New("event not retained")
 	}
 	f, e := privateFile(args[2], syscall.O_RDONLY)
 	if e != nil {
@@ -141,9 +139,18 @@ func monitorPublishNamed(ctx context.Context, args []string, out io.Writer, name
 	if _, e = hex.DecodeString(token); e != nil {
 		return errors.New("invalid publisher token")
 	}
-	cursor, e := publishMonitorEvent(ctx, "http://127.0.0.1:17871/api/v1/notifications", token, *event)
+	send := func(ctx context.Context, event monitorEvent) (int64, error) {
+		return publishMonitorEvent(ctx, "http://127.0.0.1:17871/api/v1/notifications", token, event)
+	}
+	var cursor int64
+	if legacy != nil {
+		cursor, e = send(ctx, *legacy)
+	} else {
+		cursor, e = deliverPending(ctx, s, &v, args[0], args[1], send)
+	}
+
 	if e != nil {
 		return e
 	}
-	return json.NewEncoder(out).Encode(map[string]any{"status": "accepted", "eventKey": event.ID, "cursor": cursor})
+	return json.NewEncoder(out).Encode(map[string]any{"status": "accepted", "eventKey": args[0], "cursor": cursor})
 }
