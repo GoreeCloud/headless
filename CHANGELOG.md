@@ -36,3 +36,4 @@
 - DestinationGuard offline deny-by-default URL, address, redirect and connection-pin policy evaluator with adversarial tests.
 - DestinationGuard internal pinned HTTPS plain-text transport, actual TCP/TLS tests, bounded responses and redirect-policy tests.
 - DestinationGuard internal authenticated DNS-over-TLS A-record adapter, bounded strict wire profile and disposable encrypted DNS qualification.
+- DestinationGuard disposable behavioral egress qualification, Landlock TCP-port and systemd IP filtering evidence, fail-closed diagnostic gate.

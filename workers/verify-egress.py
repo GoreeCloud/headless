@@ -1,0 +1,193 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+"""Disposable local network enforcement qualification. Never contacts public IPs."""
+import argparse
+import ctypes
+import errno
+import json
+import os
+import platform
+import socket
+import subprocess
+import sys
+import uuid
+from pathlib import Path
+
+# Reviewed x86_64 Linux UAPI numbers, not guessed on other architectures.
+CREATE, ADD, RESTRICT = 444, 445, 446
+BIND, CONNECT = 1, 2
+RULE_PORT = 2
+PR_SET_NO_NEW_PRIVS = 38
+
+class Rules(ctypes.Structure):
+    _fields_ = [("fs", ctypes.c_uint64), ("net", ctypes.c_uint64)]
+
+class Port(ctypes.Structure):
+    _fields_ = [("access", ctypes.c_uint64), ("port", ctypes.c_uint64)]
+
+def namespace_check(parent):
+    if sys.platform != "linux" or platform.machine() != "x86_64":
+        raise RuntimeError("requires Linux x86_64")
+    if os.readlink("/proc/self/ns/net") == parent:
+        raise RuntimeError("network namespace not isolated")
+    if set(os.listdir("/sys/class/net")) != {"lo"}:
+        raise RuntimeError("non-loopback interface present")
+
+def listener(ip):
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    s.settimeout(0.6)
+    s.bind((ip, 0))
+    s.listen(4)
+    return s
+
+def exchange(s):
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as c:
+        c.settimeout(0.6)
+        try:
+            c.connect(s.getsockname())
+            with s.accept()[0] as peer:
+                peer.settimeout(0.6)
+                c.sendall(b"gc")
+                if peer.recv(2) != b"gc":
+                    return "unexpected"
+                peer.sendall(b"ok")
+                return "allowed" if c.recv(2) == b"ok" else "unexpected"
+        except OSError as e:
+            if e.errno in (errno.EACCES, errno.EPERM):
+                return "denied_permission"
+            if isinstance(e, TimeoutError):
+                return "denied_timeout"
+            return "error_" + str(e.errno)
+
+def explicit_bind():
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        try:
+            s.bind(("127.0.0.1", 0))
+            return "allowed"
+        except OSError as e:
+            return "denied_permission" if e.errno in (errno.EACCES, errno.EPERM) else "error_" + str(e.errno)
+
+def landlock(port):
+    lib = ctypes.CDLL(None, use_errno=True)
+    lib.syscall.restype = ctypes.c_long
+    abi = lib.syscall(CREATE, 0, 0, 1)
+    if abi < 4:
+        raise RuntimeError("Landlock TCP ABI unavailable")
+    attr = Rules(0, BIND | CONNECT)
+    fd = lib.syscall(CREATE, ctypes.byref(attr), ctypes.sizeof(attr), 0)
+    if fd < 0:
+        raise OSError(ctypes.get_errno(), "create Landlock ruleset")
+    try:
+        rule = Port(CONNECT, port)
+        if lib.syscall(ADD, fd, RULE_PORT, ctypes.byref(rule), 0) != 0:
+            raise OSError(ctypes.get_errno(), "add Landlock port rule")
+        if lib.prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0:
+            raise OSError(ctypes.get_errno(), "no_new_privs")
+        if lib.syscall(RESTRICT, fd, 0) != 0:
+            raise OSError(ctypes.get_errno(), "restrict Landlock self")
+        return abi
+    finally:
+        os.close(fd)
+
+def child(mode, parent):
+    namespace_check(parent)
+    with listener("127.0.0.1") as a, listener("127.0.0.2") as b:
+        if mode != "port":
+            return {"allowed_address": exchange(a), "denied_address": exchange(b)}
+        # Prove both endpoints worked before applying the irreversible rule.
+        before = [exchange(a), exchange(b)]
+        if before != ["allowed", "allowed"]:
+            raise RuntimeError("port probe baseline failed")
+        if a.getsockname()[1] == b.getsockname()[1]:
+            raise RuntimeError("distinct port baseline required")
+        abi = landlock(a.getsockname()[1])
+        after = [exchange(a), exchange(b)]
+        bind = explicit_bind()
+        # A fork inherits the restriction; no privilege change or external process.
+        r, w = os.pipe()
+        pid = os.fork()
+        if pid == 0:
+            os.close(r)
+            try:
+                os.write(w, exchange(b).encode("ascii"))
+            finally:
+                os.close(w)
+                os._exit(0)
+        os.close(w)
+        try:
+            inherited = os.read(r, 128).decode("ascii")
+        finally:
+            os.close(r)
+            _, status = os.waitpid(pid, 0)
+        if status != 0:
+            raise RuntimeError("inheritance probe failed")
+        return {"abi": abi, "baseline": before, "allowed_port": after[0],
+                "denied_port": after[1], "bind": bind, "child_denied_port": inherited}
+
+def run_unit(mode, parent):
+    unit = "gc-headless-egress-" + uuid.uuid4().hex + ".service"
+    cmd = ["/usr/bin/systemd-run", "--user", "--wait", "--pipe", "--collect", "--quiet",
+           "--unit=" + unit,
+           "--property=PrivateNetwork=yes", "--property=NoNewPrivileges=yes",
+           "--property=RuntimeMaxSec=15s", "--property=MemoryMax=128M",
+           "--property=TasksMax=16", "--property=KillMode=control-group"]
+    if mode == "address":
+        cmd += ["--property=IPAddressDeny=any", "--property=IPAddressAllow=127.0.0.1/32"]
+    cmd += ["/usr/bin/python3", str(Path(__file__).resolve()), "--child", mode, parent]
+    try:
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=25)
+        if p.returncode != 0:
+            return {"error": "unit_or_probe_failed", "exit": p.returncode}
+        return json.loads(p.stdout)
+    except (OSError, subprocess.TimeoutExpired, ValueError):
+        return {"error": "unit_or_probe_unavailable"}
+    finally:
+        # Never stop unrelated services. RuntimeMaxSec independently bounds the probe.
+        try:
+            subprocess.run(["/usr/bin/systemctl", "--user", "stop", unit],
+                           capture_output=True, timeout=5)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+
+def qualify():
+    parent = os.readlink("/proc/self/ns/net")
+    baseline = run_unit("baseline", parent)
+    address = run_unit("address", parent)
+    port = run_unit("port", parent)
+    return assess(baseline, address, port)
+
+def assess(baseline, address, port):
+    baseline_ok = baseline == {"allowed_address": "allowed", "denied_address": "allowed"}
+    # A timeout can be packet filtering, but only when a working baseline and
+    # a successful permitted connection were observed. Never accept connection
+    # refused, unsupported unit, missing receipt or arbitrary errors as denial.
+    address_ok = (baseline_ok and address.get("allowed_address") == "allowed"
+                  and address.get("denied_address") in {"denied_permission", "denied_timeout"})
+    port_ok = (port.get("baseline") == ["allowed", "allowed"]
+               and port.get("allowed_port") == "allowed"
+               and all(port.get(k) == "denied_permission"
+                       for k in ("denied_port", "bind", "child_denied_port")))
+    # Even if both probes pass, they do not prove a combined production
+    # broker, UDP confinement, actual public egress or resolver custody.
+    return {"scope": "isolated-loopback-qualification", "baseline": baseline,
+            "address_filter": address, "tcp_port_filter": port,
+            "address_filter_qualified": address_ok, "tcp_port_filter_qualified": port_ok,
+            "production_egress_qualified": False, "network_enabled": False,
+            "status": "local_probes_passed" if address_ok and port_ok else "blocked"}
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--child", nargs=2, metavar=("MODE", "PARENT_NET"), help=argparse.SUPPRESS)
+    args = p.parse_args()
+    if args.child:
+        mode, parent = args.child
+        if mode not in {"baseline", "address", "port"}:
+            raise RuntimeError("invalid probe")
+        print(json.dumps(child(mode, parent)))
+        return 0
+    result = qualify()
+    print(json.dumps(result, indent=2))
+    return 0 if result["status"] == "local_probes_passed" else 2
+
+if __name__ == "__main__":
+    sys.exit(main())
