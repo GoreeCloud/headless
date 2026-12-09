@@ -1,0 +1,86 @@
+// SPDX-License-Identifier: Apache-2.0
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+func TestSessionAuthentication(t *testing.T) {
+	key := bytes.Repeat([]byte{7}, 32)
+	p := sessionProfile{1, "chromium", "dark", "en-US"}
+	a, e := sealSession("test", p, key)
+	if e != nil {
+		t.Fatal(e)
+	}
+	b, e := sealSession("test", p, key)
+	if e != nil || bytes.Equal(a.Ciphertext, b.Ciphertext) {
+		t.Fatal("nonce reuse or encryption failure")
+	}
+	actual, e := unsealSession(a, key)
+	if e != nil || actual != p {
+		t.Fatal(e)
+	}
+	if _, e = unsealSession(a, bytes.Repeat([]byte{8}, 32)); e == nil {
+		t.Fatal("wrong key accepted")
+	}
+	for _, mutate := range []func(*sessionEnvelope){func(v *sessionEnvelope) { v.Name = "other" }, func(v *sessionEnvelope) { v.Created = v.Created.Add(time.Second) }, func(v *sessionEnvelope) { v.Ciphertext[30] ^= 1 }} {
+		v := a
+		v.Ciphertext = append([]byte{}, a.Ciphertext...)
+		mutate(&v)
+		if _, e = unsealSession(v, key); e == nil {
+			t.Fatal("tampered record accepted")
+		}
+	}
+}
+func TestSessionLifecycle(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", dir)
+	key := filepath.Join(dir, "key")
+	var out bytes.Buffer
+	run := func(args ...string) error { out.Reset(); return sessionRun(args, &out) }
+	if e := run("keygen", key); e != nil {
+		t.Fatal(e)
+	}
+	if e := run("keygen", key); e == nil {
+		t.Fatal("key overwritten")
+	}
+	if e := run("save", "test", "dark", "en-US", key); e != nil {
+		t.Fatal(e)
+	}
+	var m sessionMeta
+	if e := json.Unmarshal(out.Bytes(), &m); e != nil {
+		t.Fatal(e)
+	}
+	if e := run("save", "test", "light", "en-US", key); e == nil {
+		t.Fatal("record overwritten")
+	}
+	if e := run("verify", "test", key); e != nil {
+		t.Fatal(e)
+	}
+	if bytes.Contains(out.Bytes(), []byte("dark")) {
+		t.Fatal("preferences disclosed")
+	}
+	if e := run("remove", "test", "wrong", key); e == nil {
+		t.Fatal("wrong digest removal")
+	}
+	if e := os.Chmod(key, 0644); e != nil {
+		t.Fatal(e)
+	}
+	if e := run("verify", "test", key); e == nil {
+		t.Fatal("public key accepted")
+	}
+	if e := os.Chmod(key, 0600); e != nil {
+		t.Fatal(e)
+	}
+	if e := run("remove", "test", m.SHA256, key); e != nil {
+		t.Fatal(e)
+	}
+	if e := run("list"); e != nil || out.String() != "[]\n" {
+		t.Fatal(out.String(), e)
+	}
+}

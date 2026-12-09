@@ -273,6 +273,9 @@ func saveArtifact(path, format, encoded string) (int, string, error) {
 	return len(raw), hex.EncodeToString(digest[:]), nil
 }
 func run(ctx context.Context, args []string, out io.Writer) error {
+	if len(args) > 0 && args[0] == "session" {
+		return sessionRun(args[1:], out)
+	}
 	if len(args) > 0 && args[0] == "monitor" {
 		return monitorRun(ctx, args[1:], out)
 	}
