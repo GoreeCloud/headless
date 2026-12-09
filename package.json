@@ -25,7 +25,8 @@
     "test:visual": "node workers/verify-visual.cjs",
     "test:visual-console": "node workers/verify-visual-console.cjs",
     "test:library": "node workers/verify-library.cjs",
-    "test:library-console": "node workers/verify-library-console.cjs"
+    "test:library-console": "node workers/verify-library-console.cjs",
+    "test:monitor": "node workers/verify-monitor.cjs"
   },
   "dependencies": {
     "playwright-core": "1.65.2",

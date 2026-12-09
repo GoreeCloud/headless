@@ -32,3 +32,6 @@ Explicit owner-local CLI saves, immutable names, 16 records per kind, private 07
 
 ## Authenticated persistent library
 Existing owner-local bearer and console Host/Origin gates protect library metadata and action-specific JSON; bounded strict parsing, no arbitrary paths or uploads. Baseline saves/checks use successful retained PNGs with verified digest and fixture evidence. Saved workflow execution reuses existing admission and isolation policy; no auto-replay or downgrade. Removal requires exact record digest. Same-UID trust, plaintext local storage and private directory limits remain unchanged. No automatic scheduling or remote endpoint.
+
+## ChangeSense foreground monitor
+Explicit configuration pins isolated baseline digest, interval 60–86400 seconds and exact threshold. No auto-start or catch-up replay. Bounded 32-entry private history, durable attempt reservation, exclusive check lock and recovery gate; failed checks preserve episode state. State digest detects accidental corruption, not malicious same-UID changes. Explicit retained-event export and publication only; fixed loopback Notify endpoint, bounded response, no proxies/redirects or automatic retries, private scoped token file, minimized generic payload, verified acceptance receipt. No live delivery qualification, persistent outbox, encryption or production monitoring.
