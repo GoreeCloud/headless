@@ -40,7 +40,14 @@ func TestSessionAuthentication(t *testing.T) {
 func TestSessionLifecycle(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XDG_STATE_HOME", dir)
-	key := filepath.Join(dir, "key")
+	keyDir := filepath.Join(dir, "private-keys")
+	if e := os.Mkdir(keyDir, 0700); e != nil {
+		t.Fatal(e)
+	}
+	if e := os.Chmod(keyDir, 0700); e != nil {
+		t.Fatal(e)
+	}
+	key := filepath.Join(keyDir, "key")
 	var out bytes.Buffer
 	run := func(args ...string) error { out.Reset(); return sessionRun(args, &out) }
 	if e := run("keygen", key); e != nil {
