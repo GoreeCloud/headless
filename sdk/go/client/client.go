@@ -377,7 +377,20 @@ type ScheduleCheck struct {
 	EventID         string         `json:"eventId,omitempty"`
 	Event           string         `json:"event,omitempty"`
 }
+type PendingEvent struct {
+	ID    string `json:"id"`
+	Event string `json:"event"`
+	Topic string `json:"topic,omitempty"`
+}
+type AcceptedEvent struct {
+	ID     string    `json:"id"`
+	Topic  string    `json:"topic"`
+	Cursor int64     `json:"cursor"`
+	At     time.Time `json:"at"`
+}
 type ScheduleState struct {
+	Outbox          []PendingEvent  `json:"outbox,omitempty"`
+	Accepted        []AcceptedEvent `json:"accepted,omitempty"`
 	Paused          bool            `json:"paused"`
 	Version         int             `json:"version"`
 	Baseline        string          `json:"baseline"`

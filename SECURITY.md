@@ -41,3 +41,6 @@ Up to eight named schedules plus the legacy default; independent bounded state a
 
 ## Dispatcher and durable event outbox
 Explicit foreground dispatch revalidates due schedules under existing locks and stops on error. New events atomically committed with check state, 64 pending per schedule, fail closed at capacity; topic pinned before explicit fixed-loopback publication. Verified acceptance records cursor and retires pending event, uncertainty retains pending state. No automatic retry or credential storage; legacy history events not automatically replayed. No real Notify listener qualified or production activation.
+
+## Graphical outbox and live Notify qualification
+The paired console and typed SDK preserve pending event/acceptance metadata on the existing authenticated schedule routes. No publish action or publisher token input. Pinned Notify service tested in a private network namespace, temporary state and scoped synthetic credentials; actual SQLite API authorization, idempotent replay, acceptance retirement and retrieval verified. Not production delivery qualification.

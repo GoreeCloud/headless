@@ -22,6 +22,13 @@ export default function SchedulePanel({call}){
  <p>{s.history.length} retained observations · {s.episode?'Active change episode':'No active change episode'}</p>
  {n&&<div className="workflow-tools"><button type="button" disabled={busy} aria-label={(s.paused?'Resume ':'Pause ')+n} onClick={()=>act({action:s.paused?'resume':'pause',name:n})}>{s.paused?'Resume schedule':'Pause schedule'}</button>
  {s.paused&&<><label>New interval (seconds)<input aria-label={'Interval for '+n} type="number" min="60" max="86400" value={edits[n]??s.intervalSeconds} onChange={e=>setEdits(v=>({...v,[n]:Number(e.target.value)}))}/></label><button type="button" disabled={busy||!validInterval(edits[n]??s.intervalSeconds)} onClick={()=>act({action:'interval',name:n,intervalSeconds:edits[n]??s.intervalSeconds})}>Save interval</button></>}</div>}
+ <details className="outbox-view"><summary>Notification outbox · {(s.outbox||[]).length}/64 pending</summary>
+ <p>Publication is performed explicitly by the native CLI with a scoped credential. Acceptance is not a delivery or read receipt.</p>
+ {(s.outbox||[]).length>=64&&<p role="alert">Outbox full. Further checks are blocked until pending events are published.</p>}
+ {(s.outbox||[]).length===0?<p>No pending events.</p>:<ul>{s.outbox.map(e=><li key={e.id}><strong>{e.event==="changed"?"Change detected":"Reference restored"}</strong><p>Event key: <code>headless-{e.id}</code></p><p>{e.topic?"Pinned topic: "+e.topic:"Destination not yet pinned"}</p></li>)}</ul>}
+ <h4>Recent Notify acceptance receipts</h4>
+ {(s.accepted||[]).length===0?<p>No confirmed acceptances.</p>:<ul>{[...s.accepted].reverse().map(e=><li key={e.id}><strong>Accepted · Cursor {e.cursor}</strong><p>Topic: {e.topic} · {new Date(e.at).toLocaleString()}</p><p>Event key: <code>headless-{e.id}</code></p></li>)}</ul>}
+ <p><code>gc-headless monitor {n?'named '+n+' ':''}outbox</code></p></details>
  <p><code>gc-headless monitor {n?'named '+n+' ':''}run</code></p>
  <details><summary>Check history</summary>{s.history.length===0?<p>No observations yet.</p>:<ol>{[...s.history].reverse().map((h,i)=><li key={i}>{new Date(h.at).toLocaleString()} · {h.status}{h.visual?' · '+h.visual.changedPixels+' changed pixels':''}{h.event?' · '+h.event+' event':''}</li>)}</ol>}</details>
  </article>)}</div>
