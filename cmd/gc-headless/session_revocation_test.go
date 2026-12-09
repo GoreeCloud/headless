@@ -50,11 +50,11 @@ func TestSessionRevocation(t *testing.T) {
 		t.Fatal(e)
 	}
 	ledger.Records[0].At = ledger.Records[0].At.Add(time.Second)
-	if e = s.writeRevocations(ledger); e != nil {
+	if e = s.writePrimary(ledger); e != nil {
 		t.Fatal(e)
 	}
 	if _, e = s.revocation(v, key); e == nil {
-		t.Fatal("modified receipt accepted")
+		t.Fatal("modified receipt or witness mismatch accepted")
 	}
 	if e = os.WriteFile(s.ledgerPath(), []byte("{}"), 0600); e != nil {
 		t.Fatal(e)

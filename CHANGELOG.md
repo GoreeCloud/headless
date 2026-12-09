@@ -29,3 +29,4 @@
 - SessionVault controlled synthetic browser checkpoint, isolated restoration and explicit digest-bound copy-based key rotation with encrypted backup regression.
 - SessionVault authenticated optional expiration, deadline-preserving checkpoint/rotation, read-only local API/SDK and graphical inventory.
 - SessionVault explicit record-specific local revocation, durable authenticated receipts and graphical inventory indicators.
+- SessionVault immutable revocation witness generations, digest-bound prefix recovery and stale/missing-ledger detection.

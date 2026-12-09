@@ -35,7 +35,8 @@
     "test:session-lifecycle": "node workers/verify-session-lifecycle.cjs",
     "test:session-policy": "node workers/verify-session-policy.cjs",
     "test:session-revocation": "node workers/verify-session-revocation.cjs",
-    "test:session-revocation-console": "node workers/verify-session-revocation-console.cjs"
+    "test:session-revocation-console": "node workers/verify-session-revocation-console.cjs",
+    "test:session-witness": "node workers/verify-session-witness.cjs"
   },
   "dependencies": {
     "playwright-core": "1.65.2",

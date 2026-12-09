@@ -59,3 +59,6 @@ Optional v2 envelope authenticates absolute expiration; v1 unlimited compatibili
 
 ## Local revocation
 Record-specific explicit key/digest-bound revocation, canonical authenticated context+ciphertext identity, HMAC receipt, private 128-entry integrity ledger with synced atomic readback. Run/checkpoint/rotate refuse matching revoked records and malformed ledger; verify/export/import/remove remain recoverable. Reformatting and reimport cannot bypass intact local ledger. No global/lineage revocation, anti-rollback, authenticated completeness, active-run cancellation or same-UID adversary guarantee. Console metadata only.
+
+## Local revocation witness
+Version-2 primary requires consistent cumulative witness generations in a separate private sibling directory. Witness published and read back before primary; prefix-only recovery requires exact witness digest. Missing/stale/corrupt single copy fails closed; corrupt primary and divergent history preserved for investigation. Legacy v1 supported until enrollment/new revocation. No whole-state rollback, physical redundancy, authenticated completeness, hostile same-UID or hardware-counter guarantee.
