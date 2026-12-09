@@ -272,7 +272,7 @@ func (s *sessionStore) list() ([]sessionMeta, error) {
 	return rows, nil
 }
 func sessionRun(args []string, out io.Writer) error {
-	usage := errors.New("usage: gc-headless session keygen KEY_FILE | list | revocations | save NAME THEME LOCALE KEY_FILE [TTL_SECONDS] | verify NAME KEY_FILE | revoke NAME SHA256 KEY_FILE | remove NAME SHA256 KEY_FILE | export NAME KEY_FILE DESTINATION | import NAME KEY_FILE SOURCE")
+	usage := errors.New("usage: gc-headless session keygen KEY_FILE | list | revocations | witness status/enroll/recover | save NAME THEME LOCALE KEY_FILE [TTL_SECONDS] | verify NAME KEY_FILE | revoke NAME SHA256 KEY_FILE | remove NAME SHA256 KEY_FILE | export NAME KEY_FILE DESTINATION | import NAME KEY_FILE SOURCE")
 	if len(args) == 0 {
 		return usage
 	}
@@ -315,6 +315,8 @@ func sessionRun(args []string, out io.Writer) error {
 	}
 	defer s.close()
 	switch args[0] {
+	case "witness":
+		return s.witnessCommand(args[1:], out)
 	case "revocations":
 		if len(args) != 1 {
 			return usage

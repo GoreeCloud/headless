@@ -44,12 +44,10 @@ func validHexDigest(s string) bool {
 	return e == nil && len(b) == 32 && hex.EncodeToString(b) == s
 }
 func (s *sessionStore) ledgerPath() string { return filepath.Join(s.dir, "revocations.json") }
-func (s *sessionStore) readRevocations() (revocationLedger, error) {
+func readRevocationFile(path string) (revocationLedger, error) {
 	v := revocationLedger{Version: 1, Records: []revocationReceipt{}}
-	f, e := privateFile(s.ledgerPath(), syscall.O_RDONLY)
-	if errors.Is(e, os.ErrNotExist) {
-		return v, nil
-	}
+	f, e := privateFile(path, syscall.O_RDONLY)
+
 	if e != nil {
 		return v, e
 	}
@@ -59,7 +57,7 @@ func (s *sessionStore) readRevocations() (revocationLedger, error) {
 		return v, errors.New("revocation ledger too large")
 	}
 	var env libraryEnvelope
-	if strictLibraryJSON(raw, &env) != nil || libraryDigest(env.Payload) != env.Digest || strictLibraryJSON(env.Payload, &v) != nil || v.Version != 1 || len(v.Records) > revocationLimit {
+	if strictLibraryJSON(raw, &env) != nil || libraryDigest(env.Payload) != env.Digest || strictLibraryJSON(env.Payload, &v) != nil || (v.Version != 1 && v.Version != 2) || len(v.Records) > revocationLimit {
 		return v, errors.New("revocation ledger integrity failed")
 	}
 	seen := map[string]bool{}
@@ -71,16 +69,30 @@ func (s *sessionStore) readRevocations() (revocationLedger, error) {
 	}
 	return v, nil
 }
-func (s *sessionStore) writeRevocations(v revocationLedger) error {
+func (s *sessionStore) readPrimary() (revocationLedger, error) {
+	v, e := readRevocationFile(s.ledgerPath())
+	if errors.Is(e, os.ErrNotExist) {
+		return revocationLedger{Version: 1, Records: []revocationReceipt{}}, nil
+	}
+	return v, e
+}
+func encodeRevocations(v revocationLedger) ([]byte, error) {
 	raw, e := json.Marshal(v)
 	if e != nil {
-		return e
+		return nil, e
 	}
 	b, e := json.Marshal(libraryEnvelope{Digest: libraryDigest(raw), Payload: raw})
 	if e != nil || len(b) > revocationMax {
-		return errors.New("revocation ledger limit exceeded")
+		return nil, errors.New("revocation ledger limit exceeded")
 	}
-	if _, e = s.readRevocations(); e != nil {
+	return b, nil
+}
+func (s *sessionStore) writePrimary(v revocationLedger) error {
+	b, e := encodeRevocations(v)
+	if e != nil {
+		return e
+	}
+	if _, e = s.readPrimary(); e != nil {
 		return e
 	}
 	f, e := os.CreateTemp(s.dir, ".revocation-")
@@ -106,12 +118,12 @@ func (s *sessionStore) writeRevocations(v revocationLedger) error {
 	if e = syncDir(s.dir); e != nil {
 		return e
 	}
-	check, e := s.readRevocations()
+	check, e := s.readPrimary()
 	if e != nil {
 		return e
 	}
 	actual, e := json.Marshal(check)
-	if e != nil || libraryDigest(actual) != libraryDigest(raw) {
+	if e != nil || libraryDigest(actual) != ledgerHash(v) {
 		return errors.New("revocation readback failed")
 	}
 	return nil
