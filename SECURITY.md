@@ -80,3 +80,6 @@ Internal-only fetch shares DestinationGuard pin screening; explicit resolver con
 
 ## Encrypted DNS adapter
 Explicit owner-authorized numeric IPv4 resolver and port 853, explicit cloned trust roots, verified peer and TLS hostname, bounded fresh DNS-over-TLS A/IN exchange. Strict exact question and owner, no generic compression traversal, aliases, AAAA or authority/additional sections. All returned A answers screened; no AAAA query, DNSSEC verification, external resolver activation, system DNS fallback or browser network change. Resolver infrastructure RFC1918 exception is not a website destination exception. Test-only loopback endpoints and certificates.
+
+## Egress qualification gate
+Disposable private-network loopback behavior tests distinguish systemd IP address filtering from Landlock TCP port filtering. Fail closed for unsupported/missing/ineffective controls. No production activation even when local probes pass. On qualified laptop, systemd IP rule ineffective; Landlock ABI 8 TCP connect/bind and fork inheritance passed. Full address, UDP/IPC and production broker confinement remain unqualified.
