@@ -288,3 +288,22 @@ systemd-run --user --wait --pipe --collect --quiet \
 ```
 
 The test simulates remote acceptance before local confirmation, verifies denied subscriber publication, replay using the original key, fresh recovery publication, exactly two stored events, durable acceptance retirement and refusal to resend a retired event. Only isolated development API acceptance and retrieval are qualified; production notification delivery, device push, automatic retry, power-loss recovery and human-read proof remain unqualified.
+
+
+## SessionVault encrypted preference storage (developer preview)
+
+SessionVault is an explicit native CLI store for bounded Chromium fixture preferences (theme light/dark/system, locale en-US/en-GB). It does not currently apply preferences to a browser, import cookies, passwords, storage state or existing profiles, or persist authenticated browser sessions. It has no network API or console key input.
+
+Use an existing separate owner-private 0700 key directory and encrypted-backup directory. Keygen writes a new mode-0600 raw 32-byte cryptographically random AES key, never prints key material and refuses overwrite. Keep the key separate from encrypted backups and arrange independent secure key backup before relying on the store. Lost keys cannot be recovered by SessionVault.
+
+```sh
+./bin/gc-headless session keygen /private/keys/session.key
+./bin/gc-headless session save reference dark en-US /private/keys/session.key
+./bin/gc-headless session list
+./bin/gc-headless session verify reference /private/keys/session.key
+./bin/gc-headless session export reference /private/keys/session.key /private/backups/reference.json
+./bin/gc-headless session import reference /private/keys/session.key /private/backups/reference.json
+npm run test:session
+```
+
+Import succeeds only when the named record is absent, and authenticates the encrypted source first. Export/import require explicit key and paths; export destination must be an existing private parent outside the vault. The store is under the existing absolute XDG_STATE_HOME or ~/.local/state/gc-headless-session-vault. Up to 16 immutable records, 1 MiB bounded envelope, owner-only directory/files, shared nonblocking exclusive lock, no final symlinks/hard-linked inputs, synced exclusive publication and authenticated readback. AES-256-GCM uses Go standard-library random-nonce AEAD; associated data binds format, name and creation timestamp. List returns visible unverified metadata and ciphertext digest, not decrypted preferences; verify authenticates them with the supplied key. Explicit removal requires both key and exact current file digest from list: session remove NAME SHA256 KEY_FILE. Removal is logical deletion, not secure erasure. No plaintext profile file, automatic import, key persistence in vault records or automatic synchronization. Same-UID trust, trusted local parent paths and private key custody remain required. Encryption does not protect against a compromised owner process, memory access or key theft. No secure memory zeroization guarantee. Actual browser application, secure key provider integration, rotation, full backup/restore including key custody, power-loss qualification and independent cryptographic review remain open.

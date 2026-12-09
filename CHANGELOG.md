@@ -24,3 +24,4 @@
 - Named ChangeSense schedules, paused interval editing, authenticated schedule management and graphical history, with actual elapsed repeat-interval verification.
 - Combined sequential ChangeSense dispatcher, durable per-schedule notification outbox and explicit topic-pinned acceptance tracking.
 - Graphical notification outbox and acceptance receipts; isolated real Notify API qualification harness.
+- SessionVault encrypted preference storage, explicit private key generation, authenticated verification, encrypted export/import and digest-bound removal.

@@ -44,3 +44,6 @@ Explicit foreground dispatch revalidates due schedules under existing locks and 
 
 ## Graphical outbox and live Notify qualification
 The paired console and typed SDK preserve pending event/acceptance metadata on the existing authenticated schedule routes. No publish action or publisher token input. Pinned Notify service tested in a private network namespace, temporary state and scoped synthetic credentials; actual SQLite API authorization, idempotent replay, acceptance retirement and retrieval verified. Not production delivery qualification.
+
+## SessionVault preference foundation
+Explicit owner-local CLI only, bounded immutable preferences, AES-256-GCM random nonce, authenticated format/name/time context, external private raw random key file and encrypted backup/import. No cookies, passwords, existing profiles, authenticated sessions or automatic browser restoration. Visible metadata is unauthenticated until key verification. No key recovery, memory protection, same-UID isolation, secure erasure or cryptographic audit claim. No production data.

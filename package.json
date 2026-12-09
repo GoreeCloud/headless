@@ -29,7 +29,8 @@
     "test:monitor": "node workers/verify-monitor.cjs",
     "test:monitor-interval": "node workers/verify-monitor-interval.cjs",
     "test:schedules": "node workers/verify-schedules.cjs",
-    "test:dispatch": "node workers/verify-dispatch.cjs"
+    "test:dispatch": "node workers/verify-dispatch.cjs",
+    "test:session": "node workers/verify-session.cjs"
   },
   "dependencies": {
     "playwright-core": "1.65.2",
