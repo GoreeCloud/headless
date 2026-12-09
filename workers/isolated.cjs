@@ -44,8 +44,9 @@ async function main(){
  const [parentNet,hostHome,hostCheckout,...args]=process.argv.slice(2);
  const options=validate(args.slice(0,3));
  if(args.length!==3){
-  if(args.length!==5||options.format!=='json'||!['light','dark','system'].includes(args[3])||!['en-US','en-GB'].includes(args[4]))throw Error('Invalid isolated preference arguments');
+  if((args.length!==5&&args.length!==6)||options.format!=='json'||!['light','dark','system'].includes(args[3])||!['en-US','en-GB'].includes(args[4]))throw Error('Invalid isolated preference arguments');
   options.preferences={theme:args[3],locale:args[4]};
+  if(args.length===6){if(!['capture','restore'].includes(args[5]))throw Error('Invalid fixture state mode');options.stateMode=args[5];}
  }
  if(options.mode!=='fixture'||options.engine!=='chromium')throw Error('isolated preview supports Chromium fixtures only');
  const isolation=inspect(parentNet,hostHome,hostCheckout);

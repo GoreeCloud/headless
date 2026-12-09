@@ -31,10 +31,11 @@ type sessionEnvelope struct {
 
 // The first version stores only fixture preferences, not browser cookies or credentials.
 type sessionProfile struct {
-	Version int    `json:"version"`
-	Engine  string `json:"engine"`
-	Theme   string `json:"theme"`
-	Locale  string `json:"locale"`
+	FixtureState string `json:"fixtureState,omitempty"`
+	Version      int    `json:"version"`
+	Engine       string `json:"engine"`
+	Theme        string `json:"theme"`
+	Locale       string `json:"locale"`
 }
 type sessionMeta struct {
 	Name    string    `json:"name"`
@@ -112,7 +113,7 @@ func sessionAAD(v sessionEnvelope) []byte {
 	return b
 }
 func validSessionProfile(v sessionProfile) bool {
-	return v.Version == 1 && v.Engine == "chromium" && (v.Theme == "light" || v.Theme == "dark" || v.Theme == "system") && (v.Locale == "en-US" || v.Locale == "en-GB")
+	return ((v.Version == 1 && v.FixtureState == "") || (v.Version == 2 && v.FixtureState == "verified")) && v.Engine == "chromium" && (v.Theme == "light" || v.Theme == "dark" || v.Theme == "system") && (v.Locale == "en-US" || v.Locale == "en-GB")
 }
 func sealSession(name string, p sessionProfile, key []byte) (sessionEnvelope, error) {
 	v := sessionEnvelope{Format: vaultFormat, Name: name, Created: time.Now().UTC()}
@@ -437,7 +438,11 @@ func sessionFixture(ctx context.Context, args []string, out io.Writer) error {
 	if e != nil {
 		return e
 	}
-	r, e := worker(ctx, options{mode: "fixture", engine: "chromium", format: "json", isolated: true, timeout: maxTimeout, preferences: &p})
+	mode := ""
+	if p.Version == 2 {
+		mode = "restore"
+	}
+	r, e := worker(ctx, options{mode: "fixture", engine: "chromium", format: "json", isolated: true, timeout: maxTimeout, preferences: &p, stateMode: mode})
 	if e != nil {
 		return errors.New("isolated session fixture failed: " + safeSessionFailure(e))
 	}

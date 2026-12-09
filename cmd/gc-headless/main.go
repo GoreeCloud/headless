@@ -24,24 +24,25 @@ const maxOutput = 4 << 20
 const maxTimeout = 45 * time.Second
 
 type result struct {
-	Preferences     *preferenceReceipt `json:"preferences,omitempty"`
-	Semantic        *semanticReceipt   `json:"semantic,omitempty"`
-	Trace           []traceEvent       `json:"trace,omitempty"`
-	Isolation       *isolationReceipt  `json:"isolation,omitempty"`
-	Engine          string             `json:"engine"`
-	BrowserVersion  string             `json:"browserVersion,omitempty"`
-	Playwright      string             `json:"playwright"`
-	Title           string             `json:"title,omitempty"`
-	Before          string             `json:"before,omitempty"`
-	State           string             `json:"state,omitempty"`
-	Format          string             `json:"format,omitempty"`
-	Scope           string             `json:"scope,omitempty"`
-	SandboxRequired bool               `json:"sandboxRequired,omitempty"`
-	DurationMs      int64              `json:"durationMs,omitempty"`
-	Artifact        string             `json:"artifact,omitempty"`
-	Output          string             `json:"output,omitempty"`
-	Bytes           int                `json:"bytes,omitempty"`
-	SHA256          string             `json:"sha256,omitempty"`
+	FixtureState    *fixtureStateReceipt `json:"fixtureState,omitempty"`
+	Preferences     *preferenceReceipt   `json:"preferences,omitempty"`
+	Semantic        *semanticReceipt     `json:"semantic,omitempty"`
+	Trace           []traceEvent         `json:"trace,omitempty"`
+	Isolation       *isolationReceipt    `json:"isolation,omitempty"`
+	Engine          string               `json:"engine"`
+	BrowserVersion  string               `json:"browserVersion,omitempty"`
+	Playwright      string               `json:"playwright"`
+	Title           string               `json:"title,omitempty"`
+	Before          string               `json:"before,omitempty"`
+	State           string               `json:"state,omitempty"`
+	Format          string               `json:"format,omitempty"`
+	Scope           string               `json:"scope,omitempty"`
+	SandboxRequired bool                 `json:"sandboxRequired,omitempty"`
+	DurationMs      int64                `json:"durationMs,omitempty"`
+	Artifact        string               `json:"artifact,omitempty"`
+	Output          string               `json:"output,omitempty"`
+	Bytes           int                  `json:"bytes,omitempty"`
+	SHA256          string               `json:"sha256,omitempty"`
 }
 type capability struct {
 	Engine  string   `json:"engine"`
@@ -82,6 +83,7 @@ func (l *limited) Write(p []byte) (int, error) {
 }
 
 type options struct {
+	stateMode                    string
 	preferences                  *sessionProfile
 	isolated                     bool
 	mode, engine, format, output string
@@ -134,6 +136,9 @@ func parse(args []string) (options, error) {
 	return o, nil
 }
 func worker(parent context.Context, o options) (r result, err error) {
+	if o.stateMode != "" && (o.preferences == nil || !o.isolated || ((o.stateMode != "capture" || o.preferences.Version != 1) && (o.stateMode != "restore" || o.preferences.Version != 2))) {
+		return r, errors.New("invalid fixture-state execution scope")
+	}
 	if o.preferences != nil && (!o.isolated || o.engine != "chromium" || o.mode != "fixture" || o.format != "json" || !validSessionProfile(*o.preferences)) {
 		return r, errors.New("invalid preference execution scope")
 	}
@@ -242,6 +247,9 @@ func worker(parent context.Context, o options) (r result, err error) {
 	if o.isolated && !validIsolation(r.Isolation) {
 		return r, errors.New("isolation receipt not verified")
 	}
+	if !validFixtureStateReceipt(o.stateMode, r.FixtureState) {
+		return r, errors.New("fixture state receipt not verified")
+	}
 	if !validPreferenceReceipt(o.preferences, r.Preferences) {
 		return r, errors.New("preference receipt not verified")
 	}
@@ -282,6 +290,9 @@ func saveArtifact(path, format, encoded string) (int, string, error) {
 }
 func run(ctx context.Context, args []string, out io.Writer) error {
 	if len(args) > 0 && args[0] == "session" {
+		if len(args) > 1 && (args[1] == "rotate" || args[1] == "checkpoint") {
+			return sessionDerive(ctx, args[1], args[2:], out)
+		}
 		if len(args) > 1 && args[1] == "run" {
 			return sessionFixture(ctx, args[2:], out)
 		}

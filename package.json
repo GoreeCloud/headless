@@ -31,7 +31,8 @@
     "test:schedules": "node workers/verify-schedules.cjs",
     "test:dispatch": "node workers/verify-dispatch.cjs",
     "test:session": "node workers/verify-session.cjs",
-    "test:session-worker": "node workers/verify-session-worker.cjs"
+    "test:session-worker": "node workers/verify-session-worker.cjs",
+    "test:session-lifecycle": "node workers/verify-session-lifecycle.cjs"
   },
   "dependencies": {
     "playwright-core": "1.65.2",

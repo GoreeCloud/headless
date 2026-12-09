@@ -12,7 +12,7 @@ import (
 
 func TestSessionAuthentication(t *testing.T) {
 	key := bytes.Repeat([]byte{7}, 32)
-	p := sessionProfile{1, "chromium", "dark", "en-US"}
+	p := sessionProfile{Version: 1, Engine: "chromium", Theme: "dark", Locale: "en-US"}
 	a, e := sealSession("test", p, key)
 	if e != nil {
 		t.Fatal(e)
@@ -93,7 +93,7 @@ func TestSessionLifecycle(t *testing.T) {
 }
 
 func TestPreferenceReceipt(t *testing.T) {
-	p := &sessionProfile{1, "chromium", "dark", "en-GB"}
+	p := &sessionProfile{Version: 1, Engine: "chromium", Theme: "dark", Locale: "en-GB"}
 	good := &preferenceReceipt{"dark", "en-GB", true}
 	if !validPreferenceReceipt(p, good) || validPreferenceReceipt(nil, good) || validPreferenceReceipt(p, nil) {
 		t.Fatal("receipt presence")
@@ -107,5 +107,27 @@ func TestPreferenceReceipt(t *testing.T) {
 	bad.Locale = "en-US"
 	if validPreferenceReceipt(p, &bad) {
 		t.Fatal("wrong locale")
+	}
+}
+
+func TestFixtureStateReceipt(t *testing.T) {
+	if !validFixtureStateReceipt("", nil) || !validFixtureStateReceipt("capture", &fixtureStateReceipt{false, true}) || !validFixtureStateReceipt("restore", &fixtureStateReceipt{true, true}) {
+		t.Fatal("valid receipt refused")
+	}
+	if validFixtureStateReceipt("", &fixtureStateReceipt{true, true}) || validFixtureStateReceipt("capture", &fixtureStateReceipt{true, true}) || validFixtureStateReceipt("restore", &fixtureStateReceipt{false, true}) || validFixtureStateReceipt("restore", nil) {
+		t.Fatal("invalid receipt accepted")
+	}
+	p := sessionProfile{Version: 2, Engine: "chromium", Theme: "dark", Locale: "en-GB", FixtureState: "verified"}
+	if !validSessionProfile(p) {
+		t.Fatal("checkpoint refused")
+	}
+	p.FixtureState = "arbitrary"
+	if validSessionProfile(p) {
+		t.Fatal("arbitrary state accepted")
+	}
+	p.FixtureState = "verified"
+	p.Version = 1
+	if validSessionProfile(p) {
+		t.Fatal("v1 state accepted")
 	}
 }

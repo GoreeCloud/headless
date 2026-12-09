@@ -31,6 +31,23 @@ async function execute(options) {
     if(prefs&&(options.engine!=='chromium'||options.format!=='json'||!['light','dark','system'].includes(prefs.theme)||!['en-US','en-GB'].includes(prefs.locale)))throw Error('Invalid fixture preferences');
     context=await browser.newContext({viewport:{width:800,height:600},deviceScaleFactor:1,offline:true,serviceWorkers:'block',acceptDownloads:false,...(prefs?{locale:prefs.locale,colorScheme:prefs.theme==='system'?null:prefs.theme}:{})});
     await context.route('**/*', route=>route.abort());
+    // One fixed, non-authentication test marker. No generic cookie or storage-state input.
+    const mode=options.stateMode;
+    const origin='https://headless-fixture.invalid/';
+    const marker={name:'gc_fixture_checkpoint',value:'verified',url:origin,secure:true,httpOnly:true,sameSite:'Strict'};
+    let stateBefore=false;
+    async function observeMarker(){
+      const rows=await context.cookies(origin);
+      if(rows.length===0)return false;
+      if(rows.length!==1||rows[0].name!==marker.name||rows[0].value!==marker.value||rows[0].domain!=='headless-fixture.invalid'||rows[0].path!=='/'||!rows[0].secure||!rows[0].httpOnly||rows[0].sameSite!=='Strict')throw Error('Unexpected fixture marker');
+      return true;
+    }
+    if(mode){
+      if(!prefs||!['capture','restore'].includes(mode))throw Error('Invalid fixture state mode');
+      if(mode==='restore')await context.addCookies([marker]);
+      stateBefore=await observeMarker();
+      if(stateBefore!==(mode==='restore'))throw Error('Fixture marker restoration failed');
+    }
     const page=await context.newPage();
     page.setDefaultTimeout(5000);
     await page.setContent(FIXTURE,{waitUntil:'domcontentloaded',timeout:5000});
@@ -45,6 +62,12 @@ async function execute(options) {
     if (state !== 'verified' || title !== 'Headless fixture') throw new Error('Fixture verification failed');
     mark("after_verified");
     result={semantic:{before:semanticBefore,after:semanticAfter},trace,engine:options.engine,browserVersion:browser.version(),playwright:version,title,before,state,format:options.format,scope:'fixed-fixture-only'};
+    if(mode){
+      if(mode==='capture')await context.addCookies([marker]);
+      const after=await observeMarker();
+      if(!after)throw Error('Fixture marker capture failed');
+      result.fixtureState={before:stateBefore,after};
+    }
     if(prefs){
       const actual=await page.evaluate(()=>({locale:navigator.language,dark:matchMedia('(prefers-color-scheme: dark)').matches}));
       if(actual.locale!==prefs.locale||(prefs.theme!=='system'&&actual.dark!==(prefs.theme==='dark')))throw Error('Preference verification failed');
