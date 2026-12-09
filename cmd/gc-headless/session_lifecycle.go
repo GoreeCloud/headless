@@ -74,6 +74,9 @@ func sessionDerive(ctx context.Context, action string, args []string, out io.Wri
 		return e
 	}
 	defer s.close()
+	if e = s.evidencePreflight(); e != nil {
+		return e
+	}
 	v, d, e := s.read(args[0])
 	if e != nil {
 		return e
@@ -139,6 +142,13 @@ func sessionDerive(ctx context.Context, action string, args []string, out io.Wri
 	m, e := s.saveDerived(args[2], p, destinationKey, v.ExpiresAt)
 	if e != nil {
 		return e
+	}
+	derived, _, e := s.read(m.Name)
+	if e != nil {
+		return errors.New("derived record created; evidence readback failed")
+	}
+	if e = s.evidence(derived, action, d, destinationKey); e != nil {
+		return errors.New("derived record created; lifecycle evidence unavailable")
 	}
 	// The original remains intact; never retire the old key or record automatically.
 	return json.NewEncoder(out).Encode(struct {
