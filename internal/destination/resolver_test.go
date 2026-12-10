@@ -40,7 +40,7 @@ func TestDNSResponseProfile(t *testing.T) {
 	if e != nil || strings.Join(answers, ",") != "8.8.8.8,1.1.1.1" {
 		t.Fatal(answers, e)
 	}
-	for _, name := range []string{"example.com", "127.0.0.1.", "foo.internal.", "EXAMPLE.com.", "example.com..", "example.com/."} {
+	for _, name := range []string{"example.com", "127.0.0.1.", "foo.internal.", "EXAMPLE.com.", "example.com..", "example.com/.", "example.com/path.", "example.com/path/other."} {
 		if _, e = dnsQuery(name, 1); e == nil {
 			t.Fatal("invalid question accepted", name)
 		}
@@ -225,5 +225,17 @@ func TestResolverEnrollment(t *testing.T) {
 	}
 	if _, e := newResolver(resolverEndpoint{netip.MustParseAddrPort("10.0.0.2:853"), "resolver.example.com", nil}); e == nil {
 		t.Fatal("implicit trust accepted")
+	}
+}
+
+func TestDNSHostCannotContainURLPath(t *testing.T) {
+	roots := x509.NewCertPool()
+	for _, host := range []string{"resolver.example.com/path", "resolver.example.com/a/b", "resolver.example.com/", "resolver.example.com?x"} {
+		if _, err := newResolver(resolverEndpoint{netip.MustParseAddrPort("10.0.0.2:853"), host, roots}); err == nil {
+			t.Fatal("accepted non-host resolver identity")
+		}
+	}
+	if !canonicalDNSHost("resolver.example.com") {
+		t.Fatal("rejected valid hostname")
 	}
 }
