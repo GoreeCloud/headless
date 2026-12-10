@@ -29,5 +29,20 @@ class Gate(unittest.TestCase):
         self.assertEqual(module.assess(baseline, address, {})["status"], "blocked")
         self.assertEqual(module.assess(baseline, address, {**port, "child_denied_port": "allowed"})["status"], "blocked")
 
+    def test_malformed_receipts_fail_closed(self):
+        baseline = {"allowed_address": "allowed", "denied_address": "allowed"}
+        address = {"allowed_address": "allowed", "denied_address": "denied_permission"}
+        port = {"abi": 8, "baseline": ["allowed", "allowed"], "allowed_port": "allowed",
+                "denied_port": "denied_permission", "bind": "denied_permission",
+                "child_denied_port": "denied_permission"}
+        for invalid in (None, [], "receipt", {"denied_address": []},
+                        {**address, "denied_address": []}, {**address, "extra": True}):
+            self.assertEqual(module.assess(baseline, invalid, port)["status"], "blocked")
+        for invalid in (None, [], {**port, "abi": True}, {**port, "abi": 3},
+                        {**port, "extra": True}):
+            self.assertEqual(module.assess(baseline, address, invalid)["status"], "blocked")
+        with self.assertRaises(ValueError):
+            module.json.loads('{"abi":4,"abi":8}', object_pairs_hook=module.unique_receipt)
+
 if __name__ == "__main__":
     unittest.main()

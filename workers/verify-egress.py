@@ -138,7 +138,7 @@ def run_unit(mode, parent):
         p = subprocess.run(cmd, capture_output=True, text=True, timeout=25)
         if p.returncode != 0:
             return {"error": "unit_or_probe_failed", "exit": p.returncode}
-        return json.loads(p.stdout)
+        return json.loads(p.stdout, object_pairs_hook=unique_receipt)
     except (OSError, subprocess.TimeoutExpired, ValueError):
         return {"error": "unit_or_probe_unavailable"}
     finally:
@@ -156,14 +156,34 @@ def qualify():
     port = run_unit("port", parent)
     return assess(baseline, address, port)
 
+def unique_receipt(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate receipt field")
+        result[key] = value
+    return result
+
 def assess(baseline, address, port):
+    # Invalid or ambiguous receipts are not evidence. Preserve a bounded
+    # reason instead of raising on unexpected JSON types.
+    if not isinstance(baseline, dict):
+        baseline = {"error": "malformed_receipt"}
+    if not isinstance(address, dict):
+        address = {"error": "malformed_receipt"}
+    if not isinstance(port, dict):
+        port = {"error": "malformed_receipt"}
     baseline_ok = baseline == {"allowed_address": "allowed", "denied_address": "allowed"}
     # A timeout can be packet filtering, but only when a working baseline and
     # a successful permitted connection were observed. Never accept connection
     # refused, unsupported unit, missing receipt or arbitrary errors as denial.
-    address_ok = (baseline_ok and address.get("allowed_address") == "allowed"
-                  and address.get("denied_address") in {"denied_permission", "denied_timeout"})
-    port_ok = (port.get("baseline") == ["allowed", "allowed"]
+    address_ok = (baseline_ok and set(address) == {"allowed_address", "denied_address"}
+                  and address.get("allowed_address") == "allowed"
+                  and address.get("denied_address") in ("denied_permission", "denied_timeout"))
+    port_ok = (set(port) == {"abi", "baseline", "allowed_port", "denied_port",
+                             "bind", "child_denied_port"}
+               and type(port.get("abi")) is int and port["abi"] >= 4
+               and port.get("baseline") == ["allowed", "allowed"]
                and port.get("allowed_port") == "allowed"
                and all(port.get(k) == "denied_permission"
                        for k in ("denied_port", "bind", "child_denied_port")))
