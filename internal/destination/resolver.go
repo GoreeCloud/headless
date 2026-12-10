@@ -33,7 +33,7 @@ func validateResolver(e resolverEndpoint) error {
 	}
 	// The resolver is an infrastructure host, not an arbitrary website; require
 	// canonical ASCII DNS certificate identity, not an IP or wildcard.
-	if _, err := parseTarget("https://" + e.Hostname + "/"); err != nil {
+	if !canonicalDNSHost(e.Hostname) {
 		return errors.New("invalid DNS certificate identity")
 	}
 	a := e.Address.Addr()
@@ -50,11 +50,17 @@ func newResolver(e resolverEndpoint) (lookupFunc, error) {
 	e.Roots = e.Roots.Clone()
 	return func(ctx context.Context, host string) ([]string, error) { return resolveA(ctx, e, host) }, nil
 }
+
+// Reuse the destination grammar, but accept only the exact hostname.
+func canonicalDNSHost(host string) bool {
+	t, err := parseTarget("https://" + host + "/")
+	return err == nil && t.host == host && t.path == "/"
+}
 func dnsQuery(host string, id uint16) ([]byte, error) {
 	if !strings.HasSuffix(host, ".") {
 		return nil, errors.New("absolute DNS name required")
 	}
-	if _, e := parseTarget("https://" + strings.TrimSuffix(host, ".") + "/"); e != nil {
+	if !canonicalDNSHost(strings.TrimSuffix(host, ".")) {
 		return nil, errors.New("invalid DNS name")
 	}
 	q := make([]byte, 12)
