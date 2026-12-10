@@ -83,3 +83,5 @@ Explicit owner-authorized numeric IPv4 resolver and port 853, explicit cloned tr
 
 ## Egress qualification gate
 Disposable private-network loopback behavior tests distinguish systemd IP address filtering from Landlock TCP port filtering. Fail closed for unsupported/missing/ineffective controls. No production activation even when local probes pass. On qualified laptop, systemd IP rule ineffective; Landlock ABI 8 TCP connect/bind and fork inheritance passed. Full address, UDP/IPC and production broker confinement remain unqualified.
+
+DestinationGuard local egress receipts reject duplicate fields, unexpected shapes and invalid Landlock ABI claims. Receipt validation remains local diagnostic evidence, not production egress qualification.
