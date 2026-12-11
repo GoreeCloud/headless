@@ -21,13 +21,36 @@ class Gate(unittest.TestCase):
             self.assertTrue(r["tcp_port_filter_qualified"])
             self.assertFalse(r["network_enabled"])
         address = {"allowed_address": "allowed", "denied_address": "denied_timeout"}
-        r = module.assess(baseline, address, port)
+        fam_base = {"direct": dict(module.FAMILY_BASELINE), "child": dict(module.FAMILY_BASELINE)}
+        fam = {"direct": dict(module.FAMILY_DENIAL), "child": dict(module.FAMILY_DENIAL)}
+        r = module.assess(baseline, address, port, fam_base, fam)
         self.assertEqual(r["status"], "local_probes_passed")
+        self.assertTrue(r["socket_family_filter_qualified"])
         self.assertFalse(r["production_egress_qualified"])
         self.assertFalse(r["network_enabled"])
         self.assertEqual(module.assess({}, address, port)["status"], "blocked")
         self.assertEqual(module.assess(baseline, address, {})["status"], "blocked")
         self.assertEqual(module.assess(baseline, address, {**port, "child_denied_port": "allowed"})["status"], "blocked")
+
+    def test_family_gate_requires_baseline_and_inheritance(self):
+        baseline = {"allowed_address": "allowed", "denied_address": "allowed"}
+        address = {"allowed_address": "allowed", "denied_address": "denied_permission"}
+        port = {"abi": 8, "baseline": ["allowed", "allowed"], "allowed_port": "allowed",
+                "denied_port": "denied_permission", "bind": "denied_permission",
+                "child_denied_port": "denied_permission"}
+        good_base = {"direct": dict(module.FAMILY_BASELINE), "child": dict(module.FAMILY_BASELINE)}
+        good = {"direct": dict(module.FAMILY_DENIAL), "child": dict(module.FAMILY_DENIAL)}
+        self.assertTrue(module.assess(baseline, address, port, good_base, good)["socket_family_filter_qualified"])
+        for bad in (None, [], {}, good_base,
+                    {**good, "child": dict(module.FAMILY_BASELINE)},
+                    {**good, "direct": {**module.FAMILY_DENIAL, "ipv6_udp": "error_1"}},
+                    {**good, "direct": {**module.FAMILY_DENIAL, "ipv4_tcp": []}},
+                    {**good, "extra": True}):
+            result = module.assess(baseline, address, port, good_base, bad)
+            self.assertEqual(result["status"], "blocked")
+            self.assertFalse(result["socket_family_filter_qualified"])
+            self.assertFalse(result["network_enabled"])
+        self.assertFalse(module.assess(baseline, address, port, good, good)["socket_family_filter_qualified"])
 
     def test_malformed_receipts_fail_closed(self):
         baseline = {"allowed_address": "allowed", "denied_address": "allowed"}
