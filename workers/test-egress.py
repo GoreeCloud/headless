@@ -25,10 +25,14 @@ class Gate(unittest.TestCase):
         fam = {"direct": dict(module.FAMILY_DENIAL), "child": dict(module.FAMILY_DENIAL)}
         ipc = {"abi": 8, "baseline": "allowed", "outside": "denied_permission",
                "inside": "allowed", "child": {"outside": "denied_permission", "inside": "allowed"}}
-        r = module.assess(baseline, address, port, fam_base, fam, ipc)
+        paths = {"baseline": {"permitted": "allowed", "masked": "allowed", "mount_namespace_distinct": False},
+                 "masked": {"permitted": "allowed", "masked": "denied_path", "mount_namespace_distinct": True},
+                 "post": {"permitted": "allowed", "masked": "allowed"}}
+        r = module.assess(baseline, address, port, fam_base, fam, ipc, paths)
         self.assertEqual(r["status"], "local_probes_passed")
         self.assertTrue(r["socket_family_filter_qualified"])
         self.assertTrue(r["abstract_ipc_scope_qualified"])
+        self.assertTrue(r["pathname_ipc_scope_qualified"])
         self.assertFalse(r["production_egress_qualified"])
         self.assertFalse(r["network_enabled"])
         self.assertEqual(module.assess({}, address, port)["status"], "blocked")
@@ -75,6 +79,23 @@ class Gate(unittest.TestCase):
             self.assertFalse(result["abstract_ipc_scope_qualified"])
             self.assertFalse(result["network_enabled"])
         self.assertTrue(module.assess(baseline, address, port, base, family, good)["abstract_ipc_scope_qualified"])
+
+    def test_path_scope_requires_both_controls_and_distinct_mount_namespace(self):
+        good = {"baseline": {"permitted": "allowed", "masked": "allowed", "mount_namespace_distinct": False},
+                "masked": {"permitted": "allowed", "masked": "denied_path", "mount_namespace_distinct": True},
+                "post": {"permitted": "allowed", "masked": "allowed"}}
+        self.assertTrue(module.path_qualified(good))
+        for bad in (None, [], {}, {**good, "extra": True},
+                    {**good, "baseline": {**good["baseline"], "masked": "denied_path"}},
+                    {**good, "masked": {**good["masked"], "masked": "error_111"}},
+                    {**good, "masked": {**good["masked"], "mount_namespace_distinct": 1}},
+                    {**good, "masked": {**good["masked"], "mount_namespace_distinct": False}},
+                    {**good, "post": {"permitted": "allowed", "masked": "denied_path"}}):
+            self.assertFalse(module.path_qualified(bad))
+            self.assertFalse(module.assess({}, {}, {}, paths=bad)["pathname_ipc_scope_qualified"])
+        with self.assertRaises(ValueError):
+            module.path_root("/tmp/other-service")
+        self.assertFalse(module.assess({}, {}, {}, paths=good)["network_enabled"])
 
     def test_malformed_receipts_fail_closed(self):
         baseline = {"allowed_address": "allowed", "denied_address": "allowed"}

@@ -7,6 +7,10 @@ import errno
 import json
 import os
 import platform
+import re
+import stat
+import tempfile
+import threading
 import socket
 import subprocess
 import sys
@@ -260,7 +264,118 @@ def child(mode, parent):
         return {"abi": abi, "baseline": before, "allowed_port": after[0],
                 "denied_port": after[1], "bind": bind, "child_denied_port": inherited}
 
-def run_unit(mode, parent):
+def path_root(value):
+    root = Path(value)
+    if not re.fullmatch(r"/tmp/gc-headless-path-[a-z0-9_]{8}", str(root)):
+        raise ValueError("invalid disposable socket fixture path")
+    st = root.lstat()
+    if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.geteuid() or stat.S_IMODE(st.st_mode) != 0o700:
+        raise ValueError("unsafe fixture root")
+    return root
+
+
+def path_exchange(target):
+    # Only predetermined synthetic paths under the newly created fixture.
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as c:
+        c.settimeout(0.6)
+        try:
+            c.connect(str(target))
+        except OSError as e:
+            return ("denied_path" if e.errno in (errno.EACCES, errno.EPERM, errno.ENOENT)
+                    else "error_" + str(e.errno))
+        c.sendall(b"gc")
+        return "allowed" if c.recv(2) == b"ok" else "unexpected"
+
+
+def path_child(parent, parent_mount, root):
+    namespace_check(parent)
+    root = path_root(root)
+    if not re.fullmatch(r"mnt:\[\d+\]", parent_mount):
+        raise ValueError("invalid parent mount namespace")
+    result = {}
+    for name in ("permitted", "masked"):
+        result[name] = path_exchange(root / name / "peer")
+    result["mount_namespace_distinct"] = os.readlink("/proc/self/ns/mnt") != parent_mount
+    return result
+
+
+def path_server(listener, stop, errors):
+    listener.settimeout(0.2)
+    while not stop.is_set():
+        try:
+            peer, _ = listener.accept()
+        except TimeoutError:
+            continue
+        except OSError:
+            errors.append("listener_error")
+            return
+        try:
+            with peer:
+                peer.settimeout(0.6)
+                if peer.recv(2) != b"gc":
+                    errors.append("unexpected_payload")
+                    continue
+                peer.sendall(b"ok")
+        except OSError:
+            errors.append("exchange_error")
+
+
+def path_probe(parent):
+    # Host-side peers are exclusively created here. They are synthetic and
+    # never proxy, enumerate or contact any pre-existing host service.
+    try:
+        with tempfile.TemporaryDirectory(prefix="gc-headless-path-", dir="/tmp") as tmp:
+            root = path_root(tmp)
+            stop = threading.Event()
+            errors = []
+            sockets = []
+            threads = []
+            try:
+                for name in ("permitted", "masked"):
+                    folder = root / name
+                    folder.mkdir(mode=0o700)
+                    listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                    sockets.append(listener)
+                    listener.bind(str(folder / "peer"))
+                    listener.listen(4)
+                    thread = threading.Thread(target=path_server, args=(listener, stop, errors), daemon=True)
+                    thread.start()
+                    threads.append(thread)
+                baseline = run_unit("path-baseline", parent, root)
+                masked = run_unit("path-mask", parent, root)
+                # Independent positive control after mask: the endpoint
+                # must still be live in the original mount namespace.
+                post = {name: path_exchange(root / name / "peer")
+                        for name in ("permitted", "masked")}
+            finally:
+                stop.set()
+                for thread in threads:
+                    thread.join(timeout=2)
+                for listener in sockets:
+                    listener.close()
+            if errors or any(t.is_alive() for t in threads):
+                return {"error": "fixture_listener_unconfirmed"}
+            return {"baseline": baseline, "masked": masked, "post": post}
+    except (OSError, ValueError):
+        return {"error": "pathname_fixture_unavailable"}
+
+
+def path_qualified(value):
+    if not isinstance(value, dict) or set(value) != {"baseline", "masked", "post"}:
+        return False
+    baseline = value["baseline"]
+    return (isinstance(baseline, dict)
+            and set(baseline) == {"permitted", "masked", "mount_namespace_distinct"}
+            and baseline["permitted"] == "allowed" and baseline["masked"] == "allowed"
+            and type(baseline["mount_namespace_distinct"]) is bool
+            and isinstance(value["masked"], dict)
+            and value["masked"].get("mount_namespace_distinct") is True
+            and value["masked"] == {"permitted": "allowed", "masked": "denied_path",
+                                    "mount_namespace_distinct": True}
+            and value["post"] == {"permitted": "allowed", "masked": "allowed"})
+
+
+def run_unit(mode, parent, root=None):
     unit = "gc-headless-egress-" + uuid.uuid4().hex + ".service"
     cmd = ["/usr/bin/systemd-run", "--user", "--wait", "--pipe", "--collect", "--quiet",
            "--unit=" + unit,
@@ -271,7 +386,15 @@ def run_unit(mode, parent):
         cmd += ["--property=IPAddressDeny=any", "--property=IPAddressAllow=127.0.0.1/32"]
     if mode == "family":
         cmd += ["--property=RestrictAddressFamilies=AF_UNIX"]
-    cmd += ["/usr/bin/python3", str(Path(__file__).resolve()), "--child", mode, parent]
+    if mode in ("path-baseline", "path-mask"):
+        root = path_root(str(root))
+        cmd += ["--property=RestrictAddressFamilies=AF_UNIX"]
+        if mode == "path-mask":
+            cmd += ["--property=InaccessiblePaths=" + str(root / "masked")]
+        cmd += ["/usr/bin/python3", str(Path(__file__).resolve()), "--path-child",
+                parent, os.readlink("/proc/self/ns/mnt"), str(root)]
+    else:
+        cmd += ["/usr/bin/python3", str(Path(__file__).resolve()), "--child", mode, parent]
     try:
         p = subprocess.run(cmd, capture_output=True, text=True, timeout=25)
         if p.returncode != 0:
@@ -295,7 +418,8 @@ def qualify():
     family_baseline = run_unit("family-baseline", parent)
     family = run_unit("family", parent)
     ipc = run_unit("ipc", parent)
-    return assess(baseline, address, port, family_baseline, family, ipc)
+    paths = path_probe(parent)
+    return assess(baseline, address, port, family_baseline, family, ipc, paths)
 
 def unique_receipt(pairs):
     result = {}
@@ -305,7 +429,7 @@ def unique_receipt(pairs):
         result[key] = value
     return result
 
-def assess(baseline, address, port, family_baseline=None, family=None, ipc=None):
+def assess(baseline, address, port, family_baseline=None, family=None, ipc=None, paths=None):
     # Invalid or ambiguous receipts are not evidence. Preserve a bounded
     # reason instead of raising on unexpected JSON types.
     if not isinstance(baseline, dict):
@@ -342,6 +466,9 @@ def assess(baseline, address, port, family_baseline=None, family=None, ipc=None)
               and ipc.get("outside") == "denied_permission"
               and ipc.get("inside") == "allowed"
               and ipc.get("child") == {"outside": "denied_permission", "inside": "allowed"})
+    paths_ok = path_qualified(paths)
+    if not isinstance(paths, dict):
+        paths = {"error": "malformed_receipt"}
     # Separate units prove only specific local observations, not a combined
     # production broker, inherited socket confinement, IPC or resolver custody.
     return {"scope": "isolated-loopback-qualification", "baseline": baseline,
@@ -350,13 +477,20 @@ def assess(baseline, address, port, family_baseline=None, family=None, ipc=None)
             "socket_family_baseline": family_baseline, "socket_family_filter": family,
             "socket_family_filter_qualified": family_ok,
             "abstract_ipc_scope": ipc, "abstract_ipc_scope_qualified": ipc_ok,
+            "pathname_ipc_scope": paths, "pathname_ipc_scope_qualified": paths_ok,
             "production_egress_qualified": False, "network_enabled": False,
-            "status": "local_probes_passed" if address_ok and port_ok and family_ok and ipc_ok else "blocked"}
+            "status": "local_probes_passed" if address_ok and port_ok and family_ok and ipc_ok and paths_ok else "blocked"}
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--child", nargs=2, metavar=("MODE", "PARENT_NET"), help=argparse.SUPPRESS)
+    p.add_argument("--path-child", nargs=3, help=argparse.SUPPRESS)
     args = p.parse_args()
+    if args.path_child and args.child:
+        raise ValueError("conflicting probe modes")
+    if args.path_child:
+        print(json.dumps(path_child(*args.path_child)))
+        return 0
     if args.child:
         mode, parent = args.child
         if mode not in {"baseline", "address", "port", "family-baseline", "family", "ipc"}:
