@@ -225,8 +225,81 @@ def ipc_probe():
                     "inside": allowed, "child": json.loads(raw, object_pairs_hook=unique_receipt)}
 
 
+def descriptor_snapshot():
+    # Single-threaded startup observation. listdir closes its own directory
+    # descriptor before fstat; only that disappeared entry may be ignored.
+    names = os.listdir("/proc/self/fd")
+    if len(names) > 128 or any(not re.fullmatch(r"[0-9]{1,10}", n) for n in names):
+        raise ValueError("descriptor inventory exceeds bound or is malformed")
+    descriptors = {}
+    disappeared = 0
+    for n in names:
+        fd = int(n)
+        try:
+            st = os.fstat(fd)
+        except OSError as e:
+            if e.errno != errno.EBADF or fd < 3:
+                raise
+            disappeared += 1
+            continue
+        descriptors[fd] = (st.st_mode, st.st_dev, st.st_ino, st.st_rdev)
+    if disappeared != 1 or not {0, 1, 2} <= descriptors.keys():
+        raise ValueError("descriptor enumeration not stable")
+    return descriptors
+
+
+def descriptor_admission():
+    # No targets, descriptor numbers or private data are emitted. Refuse
+    # extra handles, including harmless files; stdio may only be a pipe or
+    # the Linux null character device, not a connected socket or file.
+    try:
+        first = descriptor_snapshot()
+        if descriptor_snapshot() != first:
+            raise ValueError("descriptor table changed")
+        def safe_stdio(row):
+            mode, _, _, rdev = row
+            return stat.S_ISFIFO(mode) or (stat.S_ISCHR(mode) and rdev == os.makedev(1, 3))
+        return ("admitted" if set(first) == {0, 1, 2}
+                and all(safe_stdio(first[i]) for i in range(3)) else "refused")
+    except (OSError, ValueError):
+        return "indeterminate"
+
+
+def descriptor_probe(parent):
+    def probe(extra=(), stdio=subprocess.DEVNULL):
+        process = subprocess.run(
+            ["/usr/bin/python3", "-I", "-B", str(Path(__file__).resolve()),
+             "--descriptor-child", parent],
+            stdin=stdio, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            close_fds=True, pass_fds=extra, timeout=3, check=True)
+        receipt = json.loads(process.stdout, object_pairs_hook=unique_receipt)
+        if type(receipt) is not dict or set(receipt) != {"admission"}:
+            raise ValueError("invalid descriptor receipt")
+        return receipt["admission"]
+    direct = descriptor_admission()
+    # Only synthetic owned handles. Never contact or use an existing peer.
+    # A real socketpair is inherited in the negative controls, but the
+    # receiver only inspects metadata; no data is exchanged on the socket.
+    a, b = socket.socketpair()
+    with a, b:
+        clean = probe()
+        extra = probe((a.fileno(),))
+        redirected = probe(stdio=a)
+        with tempfile.TemporaryFile() as file:
+            regular = probe((file.fileno(),))
+    return {"direct": direct, "clean_exec": clean, "extra_socket": extra,
+            "socket_stdio": redirected, "extra_file": regular}
+
+
+DESCRIPTOR_EXPECTED = {"direct": "admitted", "clean_exec": "admitted",
+                       "extra_socket": "refused", "socket_stdio": "refused",
+                       "extra_file": "refused"}
+
+
 def child(mode, parent):
     namespace_check(parent)
+    if mode == "descriptors":
+        return descriptor_probe(parent)
     if mode == "ipc":
         return ipc_probe()
     if mode in ("family-baseline", "family"):
@@ -384,7 +457,7 @@ def run_unit(mode, parent, root=None):
            "--property=TasksMax=16", "--property=KillMode=control-group"]
     if mode == "address":
         cmd += ["--property=IPAddressDeny=any", "--property=IPAddressAllow=127.0.0.1/32"]
-    if mode == "family":
+    if mode in ("family", "descriptors"):
         cmd += ["--property=RestrictAddressFamilies=AF_UNIX"]
     if mode in ("path-baseline", "path-mask"):
         root = path_root(str(root))
@@ -419,7 +492,8 @@ def qualify():
     family = run_unit("family", parent)
     ipc = run_unit("ipc", parent)
     paths = path_probe(parent)
-    return assess(baseline, address, port, family_baseline, family, ipc, paths)
+    descriptors = run_unit("descriptors", parent)
+    return assess(baseline, address, port, family_baseline, family, ipc, paths, descriptors)
 
 def unique_receipt(pairs):
     result = {}
@@ -429,7 +503,7 @@ def unique_receipt(pairs):
         result[key] = value
     return result
 
-def assess(baseline, address, port, family_baseline=None, family=None, ipc=None, paths=None):
+def assess(baseline, address, port, family_baseline=None, family=None, ipc=None, paths=None, descriptors=None):
     # Invalid or ambiguous receipts are not evidence. Preserve a bounded
     # reason instead of raising on unexpected JSON types.
     if not isinstance(baseline, dict):
@@ -469,6 +543,9 @@ def assess(baseline, address, port, family_baseline=None, family=None, ipc=None,
     paths_ok = path_qualified(paths)
     if not isinstance(paths, dict):
         paths = {"error": "malformed_receipt"}
+    descriptors_ok = type(descriptors) is dict and descriptors == DESCRIPTOR_EXPECTED
+    if not isinstance(descriptors, dict):
+        descriptors = {"error": "malformed_receipt"}
     # Separate units prove only specific local observations, not a combined
     # production broker, inherited socket confinement, IPC or resolver custody.
     return {"scope": "isolated-loopback-qualification", "baseline": baseline,
@@ -478,22 +555,28 @@ def assess(baseline, address, port, family_baseline=None, family=None, ipc=None,
             "socket_family_filter_qualified": family_ok,
             "abstract_ipc_scope": ipc, "abstract_ipc_scope_qualified": ipc_ok,
             "pathname_ipc_scope": paths, "pathname_ipc_scope_qualified": paths_ok,
+            "descriptor_admission": descriptors, "descriptor_admission_qualified": descriptors_ok,
             "production_egress_qualified": False, "network_enabled": False,
-            "status": "local_probes_passed" if address_ok and port_ok and family_ok and ipc_ok and paths_ok else "blocked"}
+            "status": "local_probes_passed" if address_ok and port_ok and family_ok and ipc_ok and paths_ok and descriptors_ok else "blocked"}
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--child", nargs=2, metavar=("MODE", "PARENT_NET"), help=argparse.SUPPRESS)
     p.add_argument("--path-child", nargs=3, help=argparse.SUPPRESS)
+    p.add_argument("--descriptor-child", help=argparse.SUPPRESS)
     args = p.parse_args()
-    if args.path_child and args.child:
+    if sum(bool(x) for x in (args.child, args.path_child, args.descriptor_child)) > 1:
         raise ValueError("conflicting probe modes")
+    if args.descriptor_child:
+        namespace_check(args.descriptor_child)
+        print(json.dumps({"admission": descriptor_admission()}))
+        return 0
     if args.path_child:
         print(json.dumps(path_child(*args.path_child)))
         return 0
     if args.child:
         mode, parent = args.child
-        if mode not in {"baseline", "address", "port", "family-baseline", "family", "ipc"}:
+        if mode not in {"baseline", "address", "port", "family-baseline", "family", "ipc", "descriptors"}:
             raise RuntimeError("invalid probe")
         print(json.dumps(child(mode, parent)))
         return 0
