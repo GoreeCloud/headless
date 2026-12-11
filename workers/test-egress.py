@@ -28,7 +28,26 @@ class Gate(unittest.TestCase):
         paths = {"baseline": {"permitted": "allowed", "masked": "allowed", "mount_namespace_distinct": False},
                  "masked": {"permitted": "allowed", "masked": "denied_path", "mount_namespace_distinct": True},
                  "post": {"permitted": "allowed", "masked": "allowed"}}
-        r = module.assess(baseline, address, port, fam_base, fam, ipc, paths, dict(module.DESCRIPTOR_EXPECTED))
+        combined = {"startup": "admitted", "final": "admitted", "no_new_privileges": True,
+                    "before": dict(module.MASKED_PATH_EXPECTED), "after": dict(module.MASKED_PATH_EXPECTED),
+                    "ipc": ipc, "family": fam}
+        r = module.assess(baseline, address, port, fam_base, fam, ipc, paths,
+                          dict(module.DESCRIPTOR_EXPECTED), combined)
+        self.assertTrue(r["combined_offline_control_qualified"])
+        self.assertFalse(r["chromium_worker_qualified"])
+        for bad in (None, {}, {**combined, "startup": "refused"},
+                    {**combined, "final": "refused"}, {**combined, "no_new_privileges": 1},
+                    {**combined, "after": {**module.MASKED_PATH_EXPECTED, "mount_namespace_distinct": 1}},
+                    {**combined, "ipc": {**ipc, "outside": "allowed"}},
+                    {**combined, "family": fam_base}, {**combined, "extra": True}):
+            result = module.assess(baseline, address, port, fam_base, fam, ipc, paths,
+                                   dict(module.DESCRIPTOR_EXPECTED), bad)
+            self.assertEqual(result["status"], "blocked")
+            self.assertFalse(result["combined_offline_control_qualified"])
+            self.assertFalse(result["chromium_worker_qualified"])
+            self.assertFalse(result["network_enabled"])
+        self.assertFalse(module.assess(baseline, address, port, fam_base, fam, ipc, {},
+                                       dict(module.DESCRIPTOR_EXPECTED), combined)["combined_offline_control_qualified"])
         self.assertEqual(r["status"], "local_probes_passed")
         self.assertTrue(r["socket_family_filter_qualified"])
         self.assertTrue(r["abstract_ipc_scope_qualified"])
