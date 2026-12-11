@@ -28,11 +28,12 @@ class Gate(unittest.TestCase):
         paths = {"baseline": {"permitted": "allowed", "masked": "allowed", "mount_namespace_distinct": False},
                  "masked": {"permitted": "allowed", "masked": "denied_path", "mount_namespace_distinct": True},
                  "post": {"permitted": "allowed", "masked": "allowed"}}
-        r = module.assess(baseline, address, port, fam_base, fam, ipc, paths)
+        r = module.assess(baseline, address, port, fam_base, fam, ipc, paths, dict(module.DESCRIPTOR_EXPECTED))
         self.assertEqual(r["status"], "local_probes_passed")
         self.assertTrue(r["socket_family_filter_qualified"])
         self.assertTrue(r["abstract_ipc_scope_qualified"])
         self.assertTrue(r["pathname_ipc_scope_qualified"])
+        self.assertTrue(r["descriptor_admission_qualified"])
         self.assertFalse(r["production_egress_qualified"])
         self.assertFalse(r["network_enabled"])
         self.assertEqual(module.assess({}, address, port)["status"], "blocked")
@@ -96,6 +97,29 @@ class Gate(unittest.TestCase):
         with self.assertRaises(ValueError):
             module.path_root("/tmp/other-service")
         self.assertFalse(module.assess({}, {}, {}, paths=good)["network_enabled"])
+
+    def test_descriptor_gate_and_snapshot_failure(self):
+        from unittest.mock import patch
+        good = dict(module.DESCRIPTOR_EXPECTED)
+        self.assertTrue(module.assess({}, {}, {}, descriptors=good)["descriptor_admission_qualified"])
+        for bad in (None, [], {}, {**good, "extra_socket": "admitted"},
+                    {**good, "socket_stdio": "indeterminate"},
+                    {**good, "extra_file": True}, {**good, "direct": "refused"},
+                    {**good, "extra": True}):
+            result = module.assess({}, {}, {}, descriptors=bad)
+            self.assertFalse(result["descriptor_admission_qualified"])
+            self.assertEqual(result["status"], "blocked")
+            self.assertFalse(result["network_enabled"])
+        pipe = (module.stat.S_IFIFO, 1, 2, 0)
+        snap = dict.fromkeys((0, 1, 2), pipe)
+        with patch.object(module, "descriptor_snapshot", return_value=snap):
+            self.assertEqual(module.descriptor_admission(), "admitted")
+        with patch.object(module, "descriptor_snapshot", return_value={**snap, 7: pipe}):
+            self.assertEqual(module.descriptor_admission(), "refused")
+        with patch.object(module, "descriptor_snapshot", side_effect=[snap, {**snap, 7: pipe}]):
+            self.assertEqual(module.descriptor_admission(), "indeterminate")
+        with patch.object(module, "descriptor_snapshot", side_effect=ValueError):
+            self.assertEqual(module.descriptor_admission(), "indeterminate")
 
     def test_malformed_receipts_fail_closed(self):
         baseline = {"allowed_address": "allowed", "denied_address": "allowed"}
