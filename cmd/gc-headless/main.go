@@ -234,7 +234,7 @@ func worker(parent context.Context, o options) (r result, err error) {
 	if e := ctx.Err(); e != nil {
 		return r, e
 	}
-	if e := json.Unmarshal(stdout.b.Bytes(), &r); e != nil {
+	if e := decodeWorkerReceipt(stdout.b.Bytes(), &r); e != nil {
 		return r, fmt.Errorf("invalid worker response: %w", e)
 	}
 	if o.mode == "document" {
