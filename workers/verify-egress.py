@@ -372,6 +372,53 @@ def path_child(parent, parent_mount, root):
     return result
 
 
+MASKED_PATH_EXPECTED = {"permitted": "allowed", "masked": "denied_path",
+                        "mount_namespace_distinct": True}
+
+
+def ipc_qualified(ipc):
+    return (isinstance(ipc, dict)
+            and set(ipc) == {"abi", "baseline", "outside", "inside", "child"}
+            and type(ipc.get("abi")) is int and ipc["abi"] >= 6
+            and ipc.get("baseline") == "allowed"
+            and ipc.get("outside") == "denied_permission"
+            and ipc.get("inside") == "allowed"
+            and ipc.get("child") == {"outside": "denied_permission", "inside": "allowed"})
+
+
+def combined_child(parent, parent_mount, root):
+    namespace_check(parent)
+    if descriptor_admission() != "admitted":
+        return {"error": "startup_descriptor_refused"}
+    status = Path("/proc/self/status").read_text()
+    if not re.search(r"^NoNewPrivs:\s+1$", status, re.M):
+        return {"error": "no_new_privileges_absent"}
+    before = path_child(parent, parent_mount, root)
+    if before != MASKED_PATH_EXPECTED or before.get("mount_namespace_distinct") is not True:
+        return {"error": "pathname_mask_refused"}
+    # Landlock scoping is irreversible. Test this in the same process as
+    # mount masking and family filtering, not a separate permissive unit.
+    ipc = ipc_probe()
+    after = path_child(parent, parent_mount, root)
+    family = family_probe()
+    return {"startup": "admitted", "no_new_privileges": True, "before": before,
+            "ipc": ipc, "after": after, "family": family,
+            "final": descriptor_admission()}
+
+
+def combined_qualified(value):
+    if not isinstance(value, dict) or set(value) != {
+            "startup", "no_new_privileges", "before", "ipc", "after", "family", "final"}:
+        return False
+    return (value["startup"] == "admitted" and value["final"] == "admitted"
+            and value["no_new_privileges"] is True
+            and all(isinstance(value[k], dict)
+                    and value[k].get("mount_namespace_distinct") is True
+                    and value[k] == MASKED_PATH_EXPECTED for k in ("before", "after"))
+            and ipc_qualified(value["ipc"])
+            and value["family"] == {"direct": FAMILY_DENIAL, "child": FAMILY_DENIAL})
+
+
 def path_server(listener, stop, errors):
     listener.settimeout(0.2)
     while not stop.is_set():
@@ -416,6 +463,7 @@ def path_probe(parent):
                     threads.append(thread)
                 baseline = run_unit("path-baseline", parent, root)
                 masked = run_unit("path-mask", parent, root)
+                combined = run_unit("combined-offline", parent, root)
                 # Independent positive control after mask: the endpoint
                 # must still be live in the original mount namespace.
                 post = {name: path_exchange(root / name / "peer")
@@ -428,7 +476,7 @@ def path_probe(parent):
                     listener.close()
             if errors or any(t.is_alive() for t in threads):
                 return {"error": "fixture_listener_unconfirmed"}
-            return {"baseline": baseline, "masked": masked, "post": post}
+            return {"baseline": baseline, "masked": masked, "post": post, "combined": combined}
     except (OSError, ValueError):
         return {"error": "pathname_fixture_unavailable"}
 
@@ -459,12 +507,13 @@ def run_unit(mode, parent, root=None):
         cmd += ["--property=IPAddressDeny=any", "--property=IPAddressAllow=127.0.0.1/32"]
     if mode in ("family", "descriptors"):
         cmd += ["--property=RestrictAddressFamilies=AF_UNIX"]
-    if mode in ("path-baseline", "path-mask"):
+    if mode in ("path-baseline", "path-mask", "combined-offline"):
         root = path_root(str(root))
         cmd += ["--property=RestrictAddressFamilies=AF_UNIX"]
-        if mode == "path-mask":
+        if mode in ("path-mask", "combined-offline"):
             cmd += ["--property=InaccessiblePaths=" + str(root / "masked")]
-        cmd += ["/usr/bin/python3", str(Path(__file__).resolve()), "--path-child",
+        flag = "--combined-child" if mode == "combined-offline" else "--path-child"
+        cmd += ["/usr/bin/python3", "-I", "-B", str(Path(__file__).resolve()), flag,
                 parent, os.readlink("/proc/self/ns/mnt"), str(root)]
     else:
         cmd += ["/usr/bin/python3", str(Path(__file__).resolve()), "--child", mode, parent]
@@ -492,8 +541,9 @@ def qualify():
     family = run_unit("family", parent)
     ipc = run_unit("ipc", parent)
     paths = path_probe(parent)
+    combined = paths.pop("combined", None)
     descriptors = run_unit("descriptors", parent)
-    return assess(baseline, address, port, family_baseline, family, ipc, paths, descriptors)
+    return assess(baseline, address, port, family_baseline, family, ipc, paths, descriptors, combined)
 
 def unique_receipt(pairs):
     result = {}
@@ -503,7 +553,7 @@ def unique_receipt(pairs):
         result[key] = value
     return result
 
-def assess(baseline, address, port, family_baseline=None, family=None, ipc=None, paths=None, descriptors=None):
+def assess(baseline, address, port, family_baseline=None, family=None, ipc=None, paths=None, descriptors=None, combined=None):
     # Invalid or ambiguous receipts are not evidence. Preserve a bounded
     # reason instead of raising on unexpected JSON types.
     if not isinstance(baseline, dict):
@@ -534,19 +584,17 @@ def assess(baseline, address, port, family_baseline=None, family=None, ipc=None,
                  and family == {"direct": FAMILY_DENIAL, "child": FAMILY_DENIAL})
     if not isinstance(ipc, dict):
         ipc = {"error": "malformed_receipt"}
-    ipc_ok = (set(ipc) == {"abi", "baseline", "outside", "inside", "child"}
-              and type(ipc.get("abi")) is int and ipc["abi"] >= 6
-              and ipc.get("baseline") == "allowed"
-              and ipc.get("outside") == "denied_permission"
-              and ipc.get("inside") == "allowed"
-              and ipc.get("child") == {"outside": "denied_permission", "inside": "allowed"})
+    ipc_ok = ipc_qualified(ipc)
     paths_ok = path_qualified(paths)
     if not isinstance(paths, dict):
         paths = {"error": "malformed_receipt"}
     descriptors_ok = type(descriptors) is dict and descriptors == DESCRIPTOR_EXPECTED
     if not isinstance(descriptors, dict):
         descriptors = {"error": "malformed_receipt"}
-    # Separate units prove only specific local observations, not a combined
+    combined_ok = family_ok and ipc_ok and paths_ok and descriptors_ok and combined_qualified(combined)
+    if not isinstance(combined, dict):
+        combined = {"error": "malformed_receipt"}
+    # Separate units and the synthetic combined control prove only local observations, not a combined
     # production broker, inherited socket confinement, IPC or resolver custody.
     return {"scope": "isolated-loopback-qualification", "baseline": baseline,
             "address_filter": address, "tcp_port_filter": port,
@@ -556,17 +604,24 @@ def assess(baseline, address, port, family_baseline=None, family=None, ipc=None,
             "abstract_ipc_scope": ipc, "abstract_ipc_scope_qualified": ipc_ok,
             "pathname_ipc_scope": paths, "pathname_ipc_scope_qualified": paths_ok,
             "descriptor_admission": descriptors, "descriptor_admission_qualified": descriptors_ok,
+            "combined_offline_control": combined,
+            "combined_offline_control_qualified": combined_ok,
+            "chromium_worker_qualified": False,
             "production_egress_qualified": False, "network_enabled": False,
-            "status": "local_probes_passed" if address_ok and port_ok and family_ok and ipc_ok and paths_ok and descriptors_ok else "blocked"}
+            "status": "local_probes_passed" if address_ok and port_ok and family_ok and ipc_ok and paths_ok and descriptors_ok and combined_ok else "blocked"}
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--child", nargs=2, metavar=("MODE", "PARENT_NET"), help=argparse.SUPPRESS)
     p.add_argument("--path-child", nargs=3, help=argparse.SUPPRESS)
     p.add_argument("--descriptor-child", help=argparse.SUPPRESS)
+    p.add_argument("--combined-child", nargs=3, help=argparse.SUPPRESS)
     args = p.parse_args()
-    if sum(bool(x) for x in (args.child, args.path_child, args.descriptor_child)) > 1:
+    if sum(bool(x) for x in (args.child, args.path_child, args.descriptor_child, args.combined_child)) > 1:
         raise ValueError("conflicting probe modes")
+    if args.combined_child:
+        print(json.dumps(combined_child(*args.combined_child)))
+        return 0
     if args.descriptor_child:
         namespace_check(args.descriptor_child)
         print(json.dumps({"admission": descriptor_admission()}))
