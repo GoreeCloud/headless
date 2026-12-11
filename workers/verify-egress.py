@@ -89,8 +89,55 @@ def landlock(port):
     finally:
         os.close(fd)
 
+FAMILY_KEYS = ("unix_stream", "ipv4_tcp", "ipv4_udp", "ipv6_tcp", "ipv6_udp")
+FAMILY_BASELINE = dict.fromkeys(FAMILY_KEYS, "allowed")
+FAMILY_DENIAL = dict.fromkeys(FAMILY_KEYS, "denied_family")
+FAMILY_DENIAL["unix_stream"] = "allowed"
+
+def socket_families():
+    # Socket creation only: no public address, DNS, listener or IPC peer.
+    cases = ((socket.AF_UNIX, socket.SOCK_STREAM),
+             (socket.AF_INET, socket.SOCK_STREAM),
+             (socket.AF_INET, socket.SOCK_DGRAM),
+             (socket.AF_INET6, socket.SOCK_STREAM),
+             (socket.AF_INET6, socket.SOCK_DGRAM))
+    result = {}
+    for name, (family, kind) in zip(FAMILY_KEYS, cases):
+        try:
+            with socket.socket(family, kind):
+                result[name] = "allowed"
+        except OSError as e:
+            # systemd's address-family filter specifically returns EAFNOSUPPORT.
+            # An unsupported baseline or other errno is never denial evidence.
+            result[name] = ("denied_family" if e.errno == errno.EAFNOSUPPORT
+                            else "error_" + str(e.errno))
+    return result
+
+def family_probe():
+    direct = socket_families()
+    r, w = os.pipe()
+    pid = os.fork()
+    if pid == 0:
+        os.close(r)
+        try:
+            os.write(w, json.dumps(socket_families()).encode("ascii"))
+        finally:
+            os.close(w)
+            os._exit(0)
+    os.close(w)
+    try:
+        inherited = os.read(r, 2048)
+    finally:
+        os.close(r)
+        _, status = os.waitpid(pid, 0)
+    if status != 0:
+        raise RuntimeError("family inheritance probe failed")
+    return {"direct": direct, "child": json.loads(inherited, object_pairs_hook=unique_receipt)}
+
 def child(mode, parent):
     namespace_check(parent)
+    if mode in ("family-baseline", "family"):
+        return family_probe()
     with listener("127.0.0.1") as a, listener("127.0.0.2") as b:
         if mode != "port":
             return {"allowed_address": exchange(a), "denied_address": exchange(b)}
@@ -133,6 +180,8 @@ def run_unit(mode, parent):
            "--property=TasksMax=16", "--property=KillMode=control-group"]
     if mode == "address":
         cmd += ["--property=IPAddressDeny=any", "--property=IPAddressAllow=127.0.0.1/32"]
+    if mode == "family":
+        cmd += ["--property=RestrictAddressFamilies=AF_UNIX"]
     cmd += ["/usr/bin/python3", str(Path(__file__).resolve()), "--child", mode, parent]
     try:
         p = subprocess.run(cmd, capture_output=True, text=True, timeout=25)
@@ -154,7 +203,9 @@ def qualify():
     baseline = run_unit("baseline", parent)
     address = run_unit("address", parent)
     port = run_unit("port", parent)
-    return assess(baseline, address, port)
+    family_baseline = run_unit("family-baseline", parent)
+    family = run_unit("family", parent)
+    return assess(baseline, address, port, family_baseline, family)
 
 def unique_receipt(pairs):
     result = {}
@@ -164,7 +215,7 @@ def unique_receipt(pairs):
         result[key] = value
     return result
 
-def assess(baseline, address, port):
+def assess(baseline, address, port, family_baseline=None, family=None):
     # Invalid or ambiguous receipts are not evidence. Preserve a bounded
     # reason instead of raising on unexpected JSON types.
     if not isinstance(baseline, dict):
@@ -187,13 +238,21 @@ def assess(baseline, address, port):
                and port.get("allowed_port") == "allowed"
                and all(port.get(k) == "denied_permission"
                        for k in ("denied_port", "bind", "child_denied_port")))
-    # Even if both probes pass, they do not prove a combined production
-    # broker, UDP confinement, actual public egress or resolver custody.
+    if not isinstance(family_baseline, dict):
+        family_baseline = {"error": "malformed_receipt"}
+    if not isinstance(family, dict):
+        family = {"error": "malformed_receipt"}
+    family_ok = (family_baseline == {"direct": FAMILY_BASELINE, "child": FAMILY_BASELINE}
+                 and family == {"direct": FAMILY_DENIAL, "child": FAMILY_DENIAL})
+    # Separate units prove only specific local observations, not a combined
+    # production broker, inherited socket confinement, IPC or resolver custody.
     return {"scope": "isolated-loopback-qualification", "baseline": baseline,
             "address_filter": address, "tcp_port_filter": port,
             "address_filter_qualified": address_ok, "tcp_port_filter_qualified": port_ok,
+            "socket_family_baseline": family_baseline, "socket_family_filter": family,
+            "socket_family_filter_qualified": family_ok,
             "production_egress_qualified": False, "network_enabled": False,
-            "status": "local_probes_passed" if address_ok and port_ok else "blocked"}
+            "status": "local_probes_passed" if address_ok and port_ok and family_ok else "blocked"}
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
@@ -201,7 +260,7 @@ def main():
     args = p.parse_args()
     if args.child:
         mode, parent = args.child
-        if mode not in {"baseline", "address", "port"}:
+        if mode not in {"baseline", "address", "port", "family-baseline", "family"}:
             raise RuntimeError("invalid probe")
         print(json.dumps(child(mode, parent)))
         return 0

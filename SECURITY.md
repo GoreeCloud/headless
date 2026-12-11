@@ -87,3 +87,5 @@ Disposable private-network loopback behavior tests distinguish systemd IP addres
 DestinationGuard local egress receipts reject duplicate fields, unexpected shapes and invalid Landlock ABI claims. Receipt validation remains local diagnostic evidence, not production egress qualification.
 
 DestinationGuard DNS enrollment and wire-query creation require an exact canonical DNS hostname, not a path accepted by the separate destination grammar. Local parser hardening only; no production egress permission.
+
+Separate disposable socket-family probes establish IPv4/IPv6 TCP/UDP socket creation before filtering, then require EAFNOSUPPORT after RestrictAddressFamilies=AF_UNIX, with a permitted Unix socket and inherited fork result. Missing/unsupported baseline or filter failure blocks qualification. No external addresses or traffic, no IPC peer, no worker or production configuration change. Does not cover inherited/open descriptors, Unix IPC, all syscalls, or combined broker enforcement; production networking stays disabled.
