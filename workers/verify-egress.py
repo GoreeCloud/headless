@@ -134,8 +134,97 @@ def family_probe():
         raise RuntimeError("family inheritance probe failed")
     return {"direct": direct, "child": json.loads(inherited, object_pairs_hook=unique_receipt)}
 
+# Linux v6.12+ UAPI scoped field (ABI 6), abstract Unix socket bit 0.
+# https://kernel.org/doc/html/v6.12/userspace-api/landlock.html
+class ScopeRules(ctypes.Structure):
+    _fields_ = [("fs", ctypes.c_uint64), ("net", ctypes.c_uint64),
+                ("scoped", ctypes.c_uint64)]
+
+
+def abstract_scope():
+    lib = ctypes.CDLL(None, use_errno=True)
+    lib.syscall.restype = ctypes.c_long
+    abi = lib.syscall(CREATE, 0, 0, 1)
+    if abi < 6:
+        raise RuntimeError("Landlock IPC scope unavailable")
+    attr = ScopeRules(0, 0, 1)
+    fd = lib.syscall(CREATE, ctypes.byref(attr), ctypes.sizeof(attr), 0)
+    if fd < 0:
+        raise OSError(ctypes.get_errno(), "create IPC ruleset")
+    try:
+        if lib.prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0:
+            raise OSError(ctypes.get_errno(), "no_new_privs")
+        if lib.syscall(RESTRICT, fd, 0) != 0:
+            raise OSError(ctypes.get_errno(), "restrict IPC scope")
+        return abi
+    finally:
+        os.close(fd)
+
+
+def abstract_listener():
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        s.settimeout(0.6)
+        s.bind("\0gc-headless-probe-" + uuid.uuid4().hex)
+        s.listen(4)
+        return s
+    except BaseException:
+        s.close()
+        raise
+
+
+def abstract_exchange(s):
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as c:
+        c.settimeout(0.6)
+        try:
+            c.connect(s.getsockname())
+        except OSError as e:
+            return ("denied_permission" if e.errno in (errno.EACCES, errno.EPERM)
+                    else "error_" + str(e.errno))
+        with s.accept()[0] as peer:
+            peer.settimeout(0.6)
+            c.sendall(b"gc")
+            return "allowed" if peer.recv(2) == b"gc" else "unexpected"
+
+
+def ipc_probe():
+    # Both endpoints are disposable, random and in the verified private
+    # network namespace. Never inspect or contact an existing host socket.
+    with abstract_listener() as outside:
+        baseline = abstract_exchange(outside)
+        if baseline != "allowed":
+            raise RuntimeError("IPC baseline failed")
+        abi = abstract_scope()
+        denied = abstract_exchange(outside)
+        with abstract_listener() as inside:
+            allowed = abstract_exchange(inside)
+            r, w = os.pipe()
+            pid = os.fork()
+            if pid == 0:
+                os.close(r)
+                try:
+                    payload = {"outside": abstract_exchange(outside),
+                               "inside": abstract_exchange(inside)}
+                    os.write(w, json.dumps(payload).encode("ascii"))
+                finally:
+                    os.close(w)
+                    os._exit(0)
+            os.close(w)
+            try:
+                raw = os.read(r, 512)
+            finally:
+                os.close(r)
+                _, status = os.waitpid(pid, 0)
+            if status != 0:
+                raise RuntimeError("IPC child probe failed")
+            return {"abi": abi, "baseline": baseline, "outside": denied,
+                    "inside": allowed, "child": json.loads(raw, object_pairs_hook=unique_receipt)}
+
+
 def child(mode, parent):
     namespace_check(parent)
+    if mode == "ipc":
+        return ipc_probe()
     if mode in ("family-baseline", "family"):
         return family_probe()
     with listener("127.0.0.1") as a, listener("127.0.0.2") as b:
@@ -205,7 +294,8 @@ def qualify():
     port = run_unit("port", parent)
     family_baseline = run_unit("family-baseline", parent)
     family = run_unit("family", parent)
-    return assess(baseline, address, port, family_baseline, family)
+    ipc = run_unit("ipc", parent)
+    return assess(baseline, address, port, family_baseline, family, ipc)
 
 def unique_receipt(pairs):
     result = {}
@@ -215,7 +305,7 @@ def unique_receipt(pairs):
         result[key] = value
     return result
 
-def assess(baseline, address, port, family_baseline=None, family=None):
+def assess(baseline, address, port, family_baseline=None, family=None, ipc=None):
     # Invalid or ambiguous receipts are not evidence. Preserve a bounded
     # reason instead of raising on unexpected JSON types.
     if not isinstance(baseline, dict):
@@ -244,6 +334,14 @@ def assess(baseline, address, port, family_baseline=None, family=None):
         family = {"error": "malformed_receipt"}
     family_ok = (family_baseline == {"direct": FAMILY_BASELINE, "child": FAMILY_BASELINE}
                  and family == {"direct": FAMILY_DENIAL, "child": FAMILY_DENIAL})
+    if not isinstance(ipc, dict):
+        ipc = {"error": "malformed_receipt"}
+    ipc_ok = (set(ipc) == {"abi", "baseline", "outside", "inside", "child"}
+              and type(ipc.get("abi")) is int and ipc["abi"] >= 6
+              and ipc.get("baseline") == "allowed"
+              and ipc.get("outside") == "denied_permission"
+              and ipc.get("inside") == "allowed"
+              and ipc.get("child") == {"outside": "denied_permission", "inside": "allowed"})
     # Separate units prove only specific local observations, not a combined
     # production broker, inherited socket confinement, IPC or resolver custody.
     return {"scope": "isolated-loopback-qualification", "baseline": baseline,
@@ -251,8 +349,9 @@ def assess(baseline, address, port, family_baseline=None, family=None):
             "address_filter_qualified": address_ok, "tcp_port_filter_qualified": port_ok,
             "socket_family_baseline": family_baseline, "socket_family_filter": family,
             "socket_family_filter_qualified": family_ok,
+            "abstract_ipc_scope": ipc, "abstract_ipc_scope_qualified": ipc_ok,
             "production_egress_qualified": False, "network_enabled": False,
-            "status": "local_probes_passed" if address_ok and port_ok and family_ok else "blocked"}
+            "status": "local_probes_passed" if address_ok and port_ok and family_ok and ipc_ok else "blocked"}
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
@@ -260,7 +359,7 @@ def main():
     args = p.parse_args()
     if args.child:
         mode, parent = args.child
-        if mode not in {"baseline", "address", "port", "family-baseline", "family"}:
+        if mode not in {"baseline", "address", "port", "family-baseline", "family", "ipc"}:
             raise RuntimeError("invalid probe")
         print(json.dumps(child(mode, parent)))
         return 0

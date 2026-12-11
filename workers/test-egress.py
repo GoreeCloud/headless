@@ -23,9 +23,12 @@ class Gate(unittest.TestCase):
         address = {"allowed_address": "allowed", "denied_address": "denied_timeout"}
         fam_base = {"direct": dict(module.FAMILY_BASELINE), "child": dict(module.FAMILY_BASELINE)}
         fam = {"direct": dict(module.FAMILY_DENIAL), "child": dict(module.FAMILY_DENIAL)}
-        r = module.assess(baseline, address, port, fam_base, fam)
+        ipc = {"abi": 8, "baseline": "allowed", "outside": "denied_permission",
+               "inside": "allowed", "child": {"outside": "denied_permission", "inside": "allowed"}}
+        r = module.assess(baseline, address, port, fam_base, fam, ipc)
         self.assertEqual(r["status"], "local_probes_passed")
         self.assertTrue(r["socket_family_filter_qualified"])
+        self.assertTrue(r["abstract_ipc_scope_qualified"])
         self.assertFalse(r["production_egress_qualified"])
         self.assertFalse(r["network_enabled"])
         self.assertEqual(module.assess({}, address, port)["status"], "blocked")
@@ -51,6 +54,27 @@ class Gate(unittest.TestCase):
             self.assertFalse(result["socket_family_filter_qualified"])
             self.assertFalse(result["network_enabled"])
         self.assertFalse(module.assess(baseline, address, port, good, good)["socket_family_filter_qualified"])
+
+    def test_ipc_scope_requires_real_baseline_denial_and_inheritance(self):
+        baseline = {"allowed_address": "allowed", "denied_address": "allowed"}
+        address = {"allowed_address": "allowed", "denied_address": "denied_permission"}
+        port = {"abi": 8, "baseline": ["allowed", "allowed"], "allowed_port": "allowed",
+                "denied_port": "denied_permission", "bind": "denied_permission",
+                "child_denied_port": "denied_permission"}
+        base = {"direct": dict(module.FAMILY_BASELINE), "child": dict(module.FAMILY_BASELINE)}
+        family = {"direct": dict(module.FAMILY_DENIAL), "child": dict(module.FAMILY_DENIAL)}
+        good = {"abi": 8, "baseline": "allowed", "outside": "denied_permission",
+                "inside": "allowed", "child": {"outside": "denied_permission", "inside": "allowed"}}
+        for bad in (None, [], {}, {**good, "abi": True}, {**good, "abi": 5},
+                    {**good, "baseline": "error_111"}, {**good, "outside": "allowed"},
+                    {**good, "inside": "denied_permission"}, {**good, "child": []},
+                    {**good, "child": {"outside": "allowed", "inside": "allowed"}},
+                    {**good, "extra": True}):
+            result = module.assess(baseline, address, port, base, family, bad)
+            self.assertEqual(result["status"], "blocked")
+            self.assertFalse(result["abstract_ipc_scope_qualified"])
+            self.assertFalse(result["network_enabled"])
+        self.assertTrue(module.assess(baseline, address, port, base, family, good)["abstract_ipc_scope_qualified"])
 
     def test_malformed_receipts_fail_closed(self):
         baseline = {"allowed_address": "allowed", "denied_address": "allowed"}
