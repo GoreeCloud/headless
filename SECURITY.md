@@ -102,3 +102,6 @@ The Go worker response decoder requires exact JSON field names, unique keys at e
 
 ## One-way text handoff qualification
 Test-only pinned loopback TLS parent and bounded UTF-8 stdin pipe to a private-network seccomp-filtered worker. Startup/final descriptor admission, actual socket/socketpair creation refusal, observed io_uring setup refusal and exact digest receipt. No reusable broker endpoint, production resolver, independent parent IP enforcement, complete syscall/IPC confinement or Chromium qualification. Network activation remains prohibited.
+
+## Disposable IPv4 route-policy qualification
+Test-only new user/network namespace with loopback-only netlink inventory, same-port positive/negative listeners, empty client capability sets and NoNewPrivs, exact permitted/denied exchange and failed route modification, unchanged host IPv4 policy. No IPv6/UDP/IPC or public egress qualification, production broker or browser permission changes. Route-policy probe is local evidence only.

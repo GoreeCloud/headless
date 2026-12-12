@@ -495,3 +495,15 @@ GC_HEADLESS_PIPE_QUALIFY=1 go test -race -count=2 -run '^TestPipeHandoffQualific
 ```
 
 The second command is opt-in for the qualified Linux x86-64 systemd user-manager environment; ordinary hosted Go tests skip it. The parent binds a test-owned loopback TLS listener and does not contact external addresses. The helper is test-only; no production broker, real resolver enrollment, independent parent IP confinement, general IPC/filesystem confinement or Chromium compatibility is established. The worker never receives a network socket or arbitrary request authority. Existing browser network restrictions are unchanged. Even successful tests do not grant production networking.
+
+
+## DestinationGuard disposable IPv4 address-policy qualification
+
+```sh
+python3 -B workers/test-address-namespace.py
+python3 -I -B workers/verify-address-namespace.py
+```
+
+The first command verifies the fail-closed decision and strict receipt parser; the second is a nonroot Linux host-specific test, requiring existing util-linux unshare/setpriv, iproute2 and permitted user/network namespaces. No installation, elevated host privileges or host policy changes. The supervisor establishes a new user and network namespace, checks a single mapped nonroot owner and namespace separation, and verifies only loopback via namespace-scoped netlink (a previously mounted sysfs can still show host devices). It brings up only the disposable loopback device. Two test-owned listeners on the exact same ephemeral TCP port at 127.0.0.1 and 127.0.0.2 must both accept a synthetic exchange before routing policy changes. A restricted client runs with empty effective/permitted/inheritable/bounding/ambient capabilities and NoNewPrivs=1. Inside the new namespace only, a rule allows the first address through the local table, followed by a prohibit rule. The second restricted client must fail to remove the prohibit rule, still reach the allowed endpoint, receive a permission denial for the forbidden endpoint, and leave the namespace policy unchanged. Exact listener counts and unchanged host IPv4 policy are required. No host firewall edits, public routes, physical interfaces or persistent network namespace. A failure returns exit 2 and never enables networking.
+
+This qualifies actual same-port IPv4 address-specific route enforcement in a local isolated topology, independently of systemd's previously ineffective user-level IP filter. It is not a production network broker, general packet filter, IPv6/UDP/IPC confinement, namespace-escape proof, or independently qualified public-network topology. No real resolver, transport or Chromium integration is activated. Both local success and failure retain production_egress_qualified=false and network_enabled=false. Hosted CI runs the pure gate tests, not the host-specific namespace test.
