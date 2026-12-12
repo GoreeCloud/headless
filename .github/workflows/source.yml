@@ -28,5 +28,6 @@ jobs:
       - run: go build -o bin/gc-headless ./cmd/gc-headless
       - run: npm run test:destination
       - run: python3 -B workers/test-egress.py
+      - run: python3 -B workers/test-pipe-handoff.py
       - run: ./bin/gc-headless doctor
       - run: ./bin/gc-headless engines list

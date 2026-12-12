@@ -483,3 +483,15 @@ Pathname Unix stream-socket diagnostic uses two exclusively created owner-privat
 Separate startup descriptor diagnostic compares two bounded single-threaded Linux procfs observations, requires exactly descriptors 0/1/2 with pipe or /dev/null types, and refuses every additional open handle or socket stdio. Actual disposable exec controls cover clean launch, inherited synthetic socket, socket stdin and extra temporary file. The diagnostic is an admission observation only, not runtime descriptor revocation, Chromium launch integration or protection against subsequent SCM_RIGHTS descriptor receipt.
 
 Combined offline synthetic control: a single additional private-network AF_UNIX-only masked unit checks initial descriptor admission and NoNewPrivs, pathname masking, irreversible Landlock abstract socket scoping, then pathname masking and direct/fork socket-family denial again, and final descriptor admission. Requires independently successful baseline controls and post-fixture reachability. Reports combined_offline_control_qualified separately from production egress; chromium_worker_qualified is always false. Does not launch a browser or change the installed worker profile.
+
+
+## DestinationGuard one-way text handoff (test-only qualification)
+
+The parent test receives UTF-8 plain text from a disposable loopback HTTPS server using the existing pinned transport and test CA. It closes the response and passes only bounded text bytes to a distinct private-network systemd user unit through stdin. The test helper has no request, connector, proxy or browser interface. It checks the existing descriptor admission rule, NoNewPrivs and seccomp mode, and requires EPERM for IPv4/IPv6 TCP/UDP, Unix stream/datagram socket creation and socketpair creation before and after input. A reviewed x86-64 io_uring_setup null-parameter probe must return EPERM; this is refusal evidence, not proof of independent io_uring enforcement. The unit configures the systemd @network-io and io_uring syscall deny list, time/memory/task bounds, clean child environment and exact-unit cleanup. Only an exact byte-count/digest receipt is emitted. Invalid UTF-8 and >64 KiB payloads return nonzero without a receipt. The text is never executed.
+
+```sh
+python3 -B workers/test-pipe-handoff.py
+GC_HEADLESS_PIPE_QUALIFY=1 go test -race -count=2 -run '^TestPipeHandoffQualification$' -v ./internal/destination
+```
+
+The second command is opt-in for the qualified Linux x86-64 systemd user-manager environment; ordinary hosted Go tests skip it. The parent binds a test-owned loopback TLS listener and does not contact external addresses. The helper is test-only; no production broker, real resolver enrollment, independent parent IP confinement, general IPC/filesystem confinement or Chromium compatibility is established. The worker never receives a network socket or arbitrary request authority. Existing browser network restrictions are unchanged. Even successful tests do not grant production networking.
