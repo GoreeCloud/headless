@@ -31,6 +31,10 @@ Run from the verified repository root. Existing output files are not overwritten
 
 Chromium foundation → authenticated service and GC UI → Firefox/WebKit → browser workflows and evidence → AI/MCP and MIPS → isolated distributed workers. No release, production deployment or benchmark claim.
 
+## Repository history
+
+This repository was deleted on December 12, 2026 and restored on December 22, 2026 from a complete local clone, with the original commit history unchanged. Pull request and issue numbers in older commit messages refer to the deleted repository and do not match numbers used here. No releases were restored.
+
 ## License
 
 Apache-2.0 for original code. Playwright Core is separately licensed Apache-2.0; browser engines retain upstream licenses and notices. No browser binaries are redistributed here.
@@ -483,3 +487,27 @@ Pathname Unix stream-socket diagnostic uses two exclusively created owner-privat
 Separate startup descriptor diagnostic compares two bounded single-threaded Linux procfs observations, requires exactly descriptors 0/1/2 with pipe or /dev/null types, and refuses every additional open handle or socket stdio. Actual disposable exec controls cover clean launch, inherited synthetic socket, socket stdin and extra temporary file. The diagnostic is an admission observation only, not runtime descriptor revocation, Chromium launch integration or protection against subsequent SCM_RIGHTS descriptor receipt.
 
 Combined offline synthetic control: a single additional private-network AF_UNIX-only masked unit checks initial descriptor admission and NoNewPrivs, pathname masking, irreversible Landlock abstract socket scoping, then pathname masking and direct/fork socket-family denial again, and final descriptor admission. Requires independently successful baseline controls and post-fixture reachability. Reports combined_offline_control_qualified separately from production egress; chromium_worker_qualified is always false. Does not launch a browser or change the installed worker profile.
+
+
+## DestinationGuard one-way text handoff (test-only qualification)
+
+The parent test receives UTF-8 plain text from a disposable loopback HTTPS server using the existing pinned transport and test CA. It closes the response and passes only bounded text bytes to a distinct private-network systemd user unit through stdin. The test helper has no request, connector, proxy or browser interface. It checks the existing descriptor admission rule, NoNewPrivs and seccomp mode, and requires EPERM for IPv4/IPv6 TCP/UDP, Unix stream/datagram socket creation and socketpair creation before and after input. A reviewed x86-64 io_uring_setup null-parameter probe must return EPERM; this is refusal evidence, not proof of independent io_uring enforcement. The unit configures the systemd @network-io and io_uring syscall deny list, time/memory/task bounds, clean child environment and exact-unit cleanup. Only an exact byte-count/digest receipt is emitted. Invalid UTF-8 and >64 KiB payloads return nonzero without a receipt. The text is never executed.
+
+```sh
+python3 -B workers/test-pipe-handoff.py
+GC_HEADLESS_PIPE_QUALIFY=1 go test -race -count=2 -run '^TestPipeHandoffQualification$' -v ./internal/destination
+```
+
+The second command is opt-in for the qualified Linux x86-64 systemd user-manager environment; ordinary hosted Go tests skip it. The parent binds a test-owned loopback TLS listener and does not contact external addresses. The helper is test-only; no production broker, real resolver enrollment, independent parent IP confinement, general IPC/filesystem confinement or Chromium compatibility is established. The worker never receives a network socket or arbitrary request authority. Existing browser network restrictions are unchanged. Even successful tests do not grant production networking.
+
+
+## DestinationGuard disposable IPv4 address-policy qualification
+
+```sh
+python3 -B workers/test-address-namespace.py
+python3 -I -B workers/verify-address-namespace.py
+```
+
+The first command verifies the fail-closed decision and strict receipt parser; the second is a nonroot Linux host-specific test, requiring existing util-linux unshare/setpriv, iproute2 and permitted user/network namespaces. No installation, elevated host privileges or host policy changes. The supervisor establishes a new user and network namespace, checks a single mapped nonroot owner and namespace separation, and verifies only loopback via namespace-scoped netlink (a previously mounted sysfs can still show host devices). It brings up only the disposable loopback device. Two test-owned listeners on the exact same ephemeral TCP port at 127.0.0.1 and 127.0.0.2 must both accept a synthetic exchange before routing policy changes. A restricted client runs with empty effective/permitted/inheritable/bounding/ambient capabilities and NoNewPrivs=1. Inside the new namespace only, a rule allows the first address through the local table, followed by a prohibit rule. The second restricted client must fail to remove the prohibit rule, still reach the allowed endpoint, receive a permission denial for the forbidden endpoint, and leave the namespace policy unchanged. Exact listener counts and unchanged host IPv4 policy are required. No host firewall edits, public routes, physical interfaces or persistent network namespace. A failure returns exit 2 and never enables networking.
+
+This qualifies actual same-port IPv4 address-specific route enforcement in a local isolated topology, independently of systemd's previously ineffective user-level IP filter. It is not a production network broker, general packet filter, IPv6/UDP/IPC confinement, namespace-escape proof, or independently qualified public-network topology. No real resolver, transport or Chromium integration is activated. Both local success and failure retain production_egress_qualified=false and network_enabled=false. Hosted CI runs the pure gate tests, not the host-specific namespace test.
