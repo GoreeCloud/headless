@@ -31,6 +31,10 @@ Run from the verified repository root. Existing output files are not overwritten
 
 Chromium foundation → authenticated service and GC UI → Firefox/WebKit → browser workflows and evidence → AI/MCP and MIPS → isolated distributed workers. No release, production deployment or benchmark claim.
 
+## Repository history
+
+This repository was deleted on December 12, 2026 and restored on December 22, 2026 from a complete local clone, with the original commit history unchanged. Pull request and issue numbers in older commit messages refer to the deleted repository and do not match numbers used here. No releases were restored.
+
 ## License
 
 Apache-2.0 for original code. Playwright Core is separately licensed Apache-2.0; browser engines retain upstream licenses and notices. No browser binaries are redistributed here.
