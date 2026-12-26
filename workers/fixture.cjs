@@ -5,6 +5,9 @@ const { version } = require('playwright-core/package.json');
 const PIN = '1.65.2';
 const ENGINES = new Map([['chromium',chromium],['firefox',firefox],['webkit',webkit]]);
 const FORMATS = new Set(['json','png','pdf']);
+// Equal to maxTimeout in cmd/gc-headless/main.go. The CLI enforces the caller's own, shorter
+// deadline from outside, so a smaller value here would silently override what the caller chose.
+const LAUNCH_LIMIT_MS = 45000;
 const FIXTURE = '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Headless fixture</title><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\'; style-src \'unsafe-inline\'"></head><body><main><h1>Headless fixture</h1><button id="advance" onclick="document.getElementById(\'state\').textContent=\'verified\'">Verify action</button><p role="status" id="state">ready</p></main></body></html>';
 function validate(args) {
   if (args.length === 1 && args[0] === 'doctor') return {mode:'doctor',engine:'chromium'};
@@ -24,7 +27,7 @@ async function execute(options) {
   if (!type || !FORMATS.has(options.format) || (options.format === 'pdf' && options.engine !== 'chromium')) throw new Error('Unsupported engine/format');
   let browser, context, result;
   try {
-    const launch={headless:true,timeout:20000,handleSIGINT:true,handleSIGTERM:true,handleSIGHUP:true};
+    const launch={headless:true,timeout:LAUNCH_LIMIT_MS,handleSIGINT:true,handleSIGTERM:true,handleSIGHUP:true};
     if (options.engine === 'chromium') launch.chromiumSandbox=true;
     browser=await type.launch(launch);mark("browser_launched");
     const prefs=options.preferences;
@@ -92,7 +95,7 @@ async function renderDocument(raw,format){
   const html='<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; base-uri \'none\'; form-action \'none\'"><title>Headless document</title><style>body{font:16px sans-serif;margin:36px;color:#202124;background:white}h1{font-size:26px;overflow-wrap:anywhere;white-space:pre-wrap}p{line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere;break-inside:avoid}main{max-width:720px}</style></head><body><main><h1>'+escape(d.title)+'</h1>'+d.paragraphs.map(p=>'<p>'+escape(p)+'</p>').join('')+'</main></body></html>';
   let browser,context;
   try{
-    browser=await chromium.launch({headless:true,chromiumSandbox:true,timeout:20000});
+    browser=await chromium.launch({headless:true,chromiumSandbox:true,timeout:LAUNCH_LIMIT_MS});
     context=await browser.newContext({viewport:{width:800,height:600},deviceScaleFactor:1,offline:true,javaScriptEnabled:false,serviceWorkers:'block',acceptDownloads:false});
     let requests=0;
     await context.route('**/*',route=>{requests++;return route.abort()});
