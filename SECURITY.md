@@ -1,6 +1,6 @@
 # Security
 
-This developer preview accepts no arbitrary websites, scripts, credentials, or incoming connections. Do not use it for untrusted content or multi-tenant workloads. Do not disable sandboxing to make a test pass. Browser contexts and route interception are not tenant or egress security boundaries. Process-tree containment, SSRF defense, authenticated authorization, resource quotas, secrets handling, and security review remain prerequisites for expanding scope. Report security issues privately through GitHub's security reporting if available; do not publish secrets or sensitive exploit evidence in issues.
+This developer preview accepts no arbitrary websites, scripts, credentials, or incoming connections. Do not use it for untrusted content or multi-tenant workloads. Do not disable sandboxing to make a test pass. Browser contexts and route interception are not tenant or egress security boundaries. Process-tree containment, SSRF defense, authenticated authorization, resource quotas, secrets handling, and security review remain prerequisites for expanding scope. Report security problems to GoreeCloud Support, as described under [Report a problem](#report-a-problem).
 
 ## Worker lifecycle
 Private per-worker scratch cleanup, bounded deadlines and graceful cancellation through Playwright are implemented for fixed fixtures. Playwright spawns detached browser process groups; a Node timeout alone does not guarantee full descendant cleanup. Chromium sandbox is explicitly required; Firefox and WebKit defaults are not independently qualified for untrusted content. No weakening of engine or host controls is supported. Network namespace integration must pass with browser sandbox enabled before broader inputs are accepted.
@@ -105,3 +105,13 @@ Test-only pinned loopback TLS parent and bounded UTF-8 stdin pipe to a private-n
 
 ## Disposable IPv4 route-policy qualification
 Test-only new user/network namespace with loopback-only netlink inventory, same-port positive/negative listeners, empty client capability sets and NoNewPrivs, exact permitted/denied exchange and failed route modification, unchanged host IPv4 policy. No IPv6/UDP/IPC or public egress qualification, production broker or browser permission changes. Route-policy probe is local evidence only.
+
+## Report a problem
+
+Security problems in Headless go to **GoreeCloud Support**, like those of every GoreeCloud product. Please don't open a public issue.
+
+1. Open the [private form](https://github.com/GoreeCloud/support/security/advisories/new). Only GoreeCloud can read what you write there. You need a GitHub account.
+2. Write "Headless", and the version or the commit.
+3. Say what happens and how to make it happen again. Leave out passwords, keys and personal data, yours and those of other people.
+
+Support has no server of its own yet. Until it has, this form on GitHub takes its place.
